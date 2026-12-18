@@ -2,6 +2,14 @@
 
 This document captures the finalized **Warm Paper × Paper Lift** aesthetic agreed upon during prototyping. Read this before modifying `src/styles/tokens.css`, `src/styles/global.css`, or reader components.
 
+## 0. Core Design Language: Strict Less is More (M3 × Apple)
+
+Every future UI decision must pass this filter before a single pixel is added:
+- **Prose is the protagonist; chrome must disappear**: Combine **Material Design 3**'s soft roundness and low-saturation tonal restraint with **Apple**'s typographic calm, generous whitespace, and tactile physics.
+- **Self-evident over explained**: Never add instructional micro-copy, placeholders, badges, dividers, or action buttons where direct interaction already speaks for itself (e.g., inside the active translation card, keep only the blinking caret and fading ink rule—zero text, zero buttons).
+- **Subtract before adding**: Prefer progressive disclosure (native `<dialog>`, hover-revealed secondary actions, auto-dimmed chrome during focus) over permanent toolbars. Never stack nested boxes ("box-in-box") or decorative cards.
+- **Calm, quiet feedback**: Communicate state through subtle surface lift, depth-of-field opacity, and hairline cues—never flashing toasts, bright borders, or loud status banners unless an actual error needs attention.
+
 ## 1. Color Tokens (Warm Paper, Light & Dark)
 
 Colors use `light-dark()` paired with `@media (prefers-color-scheme: dark)` fallbacks and `<meta name="color-scheme">` reflection on `:root`. Never transition `body` background-color across theme switches (prevents mismatched dark-text-on-dark-bg flashes).

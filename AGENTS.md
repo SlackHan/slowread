@@ -50,4 +50,8 @@ Before editing any UI or CSS, read `docs/design-system.md`. Never violate these 
 - **Done criteria**:
   - Every code change must pass `npm test` and `npm run build` with zero errors.
   - Any UI/CSS change must be visually inspected in a real browser across Light & Dark modes (and desktop + mobile viewports) to confirm zero regressions in Paper Lift symmetry, contrast, or overflow.
-  - Update `docs/roadmap.md` (and `docs/design-system.md` if visual tokens change) when landing a milestone.
+- **Documentation Sync Triggers** (keep docs accurate without bloat):
+  - Visual/interaction token or layout-mode changes → update `docs/design-system.md`.
+  - New features landed or scope/non-goals changed → update `docs/roadmap.md`.
+  - Core directories, API routes, or run commands added/changed → update `AGENTS.md` (and `README.md` if user-facing).
+  - Routine bug fixes, internal refactors, or test additions → do **not** touch docs.
