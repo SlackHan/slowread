@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "start": "tsx server/prodServer.ts",
+    "app": "node scripts/launch.mjs",
     "test": "vitest run"
   },
   "dependencies": {

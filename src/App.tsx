@@ -153,6 +153,18 @@ export function App() {
   const loadSeqRef = useRef(0);
   const dragDepthRef = useRef(0);
 
+  // Keep a lightweight SSE heartbeat in production so the desktop launcher
+  // can shut down the local server cleanly after the app window closes.
+  useEffect(() => {
+    if (!import.meta.env.PROD || typeof EventSource === 'undefined') {
+      return;
+    }
+    const source = new EventSource('/api/session');
+    return () => {
+      source.close();
+    };
+  }, []);
+
   // Sync layout & visibility attributes on <html> and persist to localStorage
   useLayoutEffect(() => {
     document.documentElement.dataset.layout = layout;

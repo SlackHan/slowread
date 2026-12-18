@@ -42,6 +42,7 @@ Before editing any UI or CSS, read `docs/design-system.md`. Never violate these 
 ## 5. Development & Verification Workflow
 - **Collaboration style**: Keep high-level requirements, architecture, and visual review in the main conversation; delegate self-contained module coding or test authoring to same-model subagents (`Model: "inherit"`) when helpful to keep main context clean.
 - **Commands**:
+  - `SlowReading.vbs` / `npm run app` — Zero-console one-click desktop launcher (`http://127.0.0.1:4173`, frameless `--app` window, auto-exits 8s after window closes via `/api/session` SSE).
   - `npm run dev` — Start Vite + local API on `http://127.0.0.1:5173`.
   - `npm test` — Run all Vitest unit & HTTP integration tests.
   - `npm run build` — TypeScript project check (`tsc -b`) + Vite production bundle.

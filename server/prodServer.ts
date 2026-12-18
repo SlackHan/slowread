@@ -101,8 +101,62 @@ async function main(): Promise<void> {
   const apiHandler = createApiHandler(storage);
   const host = process.env.HOST ?? '127.0.0.1';
   const port = Number(process.env.PORT ?? '5173');
+  const autoExit = process.env.SLOW_READING_AUTO_EXIT === '1';
 
-  const server = createServer((req, res) => {
+  const activeClients = new Set<ServerResponse>();
+  let shutdownTimer: NodeJS.Timeout | null = null;
+  let server: ReturnType<typeof createServer>;
+
+  const cancelShutdown = () => {
+    if (shutdownTimer) {
+      clearTimeout(shutdownTimer);
+      shutdownTimer = null;
+    }
+  };
+
+  const scheduleShutdown = (delayMs: number) => {
+    if (!autoExit) return;
+    cancelShutdown();
+    shutdownTimer = setTimeout(() => {
+      if (activeClients.size > 0) return;
+      server.close(() => {
+        process.exit(0);
+      });
+      // Safety net in case keep-alive sockets linger
+      setTimeout(() => process.exit(0), 1500).unref();
+    }, delayMs);
+  };
+
+  server = createServer((req, res) => {
+    const pathname = (req.url ?? '/').split('?')[0];
+
+    if (pathname === '/api/session' && (req.method ?? 'GET').toUpperCase() === 'GET') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+      });
+      res.write(': connected\n\n');
+
+      activeClients.add(res);
+      cancelShutdown();
+
+      const keepAlive = setInterval(() => {
+        if (!res.writableEnded) {
+          res.write(': ping\n\n');
+        }
+      }, 25000);
+
+      req.on('close', () => {
+        clearInterval(keepAlive);
+        activeClients.delete(res);
+        if (activeClients.size === 0) {
+          scheduleShutdown(8000);
+        }
+      });
+      return;
+    }
+
     void (async () => {
       const handled = await apiHandler(req, res);
       if (!handled) {
@@ -119,6 +173,10 @@ async function main(): Promise<void> {
 
   server.listen(port, host, () => {
     console.log(`Slow Reading server running at http://${host}:${port}`);
+    if (autoExit) {
+      // If no browser connects within 30s of launch, exit cleanly
+      scheduleShutdown(30000);
+    }
   });
 }
 
