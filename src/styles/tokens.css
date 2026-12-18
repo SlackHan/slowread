@@ -5,77 +5,116 @@
   color-scheme: light dark;
   interpolate-size: allow-keywords;
 
-  /* Warm Rag Paper Canvas & Matching Sunlit Ivory Lift */
+  /* Warm Rag Paper Canvas (Light) & Glare-Free Warm Twilight (Dark) */
   --bg-light: #F7F5F0;
-  --bg-dark: #141311;
+  --bg-dark: #1D1B18;
 
   --card-lift-light: #FFFEFB;
-  --card-lift-dark: #211F1C;
+  --card-lift-dark: #262420;
 
   --card-hover-light: rgba(255, 254, 251, 0.58);
-  --card-hover-dark: rgba(255, 252, 245, 0.035);
+  --card-hover-dark: rgba(255, 250, 240, 0.032);
 
-  --card-hover-ring-light: rgba(29, 27, 23, 0.045);
-  --card-hover-ring-dark: rgba(255, 250, 240, 0.055);
+  --card-hover-ring-light: rgba(29, 27, 23, 0.042);
+  --card-hover-ring-dark: rgba(255, 248, 236, 0.05);
 
   --pill-trough-light: #ECE9E1;
-  --pill-trough-dark: #1F1E1B;
+  --pill-trough-dark: #171613;
   --pill-active-light: #FFFEFB;
-  --pill-active-dark: #302E29;
+  --pill-active-dark: #302D28;
 
-  --dock-light: rgba(247, 245, 240, 0.84);
-  --dock-dark: rgba(20, 19, 17, 0.84);
+  --dock-light: rgba(247, 245, 240, 0.88);
+  --dock-dark: rgba(29, 27, 24, 0.88);
 
-  /* Ink Hierarchy (Warm Espresso Charcoal / Soft Parchment) */
+  /* Ink Hierarchy (Warm Espresso Charcoal / Soft Warm Stone-Parchment) */
   --ink-light: #1D1B18;
-  --ink-dark: #ECE8E0;
+  --ink-dark: #C9C2B5;
   --ink-muted-light: #646057;
-  --ink-muted-dark: #9D978C;
-  --ink-subtle-light: #908A7F;
-  --ink-subtle-dark: #726D64;
+  --ink-muted-dark: #9A9387;
+  --ink-subtle-light: #736E64;
+  --ink-subtle-dark: #8C857A;
 
   /* Quiet Sage Ink Accent */
   --accent-light: #3D5C4B;
-  --accent-dark: #95BDA6;
+  --accent-dark: #84A994;
   --accent-ink-light: #FFFEFB;
-  --accent-ink-dark: #141311;
+  --accent-ink-dark: #1A1916;
   --accent-soft-light: rgba(61, 92, 75, 0.08);
-  --accent-soft-dark: rgba(149, 189, 166, 0.12);
+  --accent-soft-dark: rgba(132, 169, 148, 0.12);
 
   /* Muted Terracotta for destructive confirmation & error feedback */
   --danger-light: #9E3A2F;
-  --danger-dark: #E07B6F;
+  --danger-dark: #D7867B;
   --danger-soft-light: rgba(158, 58, 47, 0.10);
-  --danger-soft-dark: rgba(224, 123, 111, 0.15);
+  --danger-soft-dark: rgba(215, 134, 123, 0.12);
 
   --inline-select-light: rgba(61, 92, 75, 0.105);
-  --inline-select-dark: rgba(149, 189, 166, 0.15);
+  --inline-select-dark: rgba(132, 169, 148, 0.135);
   --translated-line-light: rgba(61, 92, 75, 0.28);
-  --translated-line-dark: rgba(149, 189, 166, 0.34);
+  --translated-line-dark: rgba(132, 169, 148, 0.30);
 
-  --hairline-light: rgba(29, 27, 23, 0.07);
-  --hairline-dark: rgba(240, 236, 228, 0.085);
+  --hairline-light: rgba(29, 27, 23, 0.068);
+  --hairline-dark: rgba(232, 224, 210, 0.075);
 
   --note-rule-light: rgba(29, 27, 23, 0.075);
-  --note-rule-dark: rgba(240, 236, 228, 0.09);
+  --note-rule-dark: rgba(232, 224, 210, 0.08);
+  --rule-accent-light: rgba(61, 92, 75, 0.26);
+  --rule-accent-dark: rgba(132, 169, 148, 0.26);
+
+  --ring-track-light: rgba(29, 27, 23, 0.16);
+  --ring-track-dark: rgba(201, 194, 181, 0.22);
+  --dashed-rule-light: rgba(29, 27, 23, 0.15);
+  --dashed-rule-dark: rgba(232, 224, 210, 0.17);
+
+  /* Ambient Surface Glow & Organic Grain */
+  --canvas-glow-light: radial-gradient(
+    ellipse 80% 52% at 50% -6%,
+    rgba(255, 253, 247, 0.72) 0%,
+    rgba(247, 245, 240, 0) 70%
+  );
+  --canvas-glow-dark: radial-gradient(
+    ellipse 72% 48% at 50% -8%,
+    rgba(214, 198, 170, 0.048) 0%,
+    rgba(29, 27, 24, 0) 68%
+  );
+  --grain-opacity-light: 0.022;
+  --grain-opacity-dark: 0.028;
+
+  /* Controls, Focus Halo & Scrollbars */
+  --pill-shadow-light:
+    inset 0 1px 0 rgba(255, 254, 250, 0.90),
+    0 1px 2px rgba(29, 27, 23, 0.06),
+    0 3px 8px -2px rgba(29, 27, 23, 0.08);
+  --pill-shadow-dark:
+    inset 0 1px 0 rgba(255, 250, 240, 0.06),
+    0 1px 2px rgba(10, 9, 7, 0.34),
+    0 3px 8px -2px rgba(10, 9, 7, 0.32);
+
+  --focus-ring-light: rgba(61, 92, 75, 0.28);
+  --focus-ring-dark: rgba(132, 169, 148, 0.32);
+
+  --scrollbar-thumb-light: rgba(29, 27, 23, 0.16);
+  --scrollbar-thumb-dark: rgba(201, 194, 181, 0.16);
+  --scrollbar-thumb-hover-light: rgba(29, 27, 23, 0.28);
+  --scrollbar-thumb-hover-dark: rgba(201, 194, 181, 0.28);
 
   /* Sheet Backdrop & Drag-and-Drop Veil */
   --backdrop-light: rgba(29, 27, 23, 0.22);
-  --backdrop-dark: rgba(0, 0, 0, 0.54);
+  --backdrop-dark: rgba(14, 13, 11, 0.56);
   --drop-veil-light: rgba(247, 245, 240, 0.88);
-  --drop-veil-dark: rgba(20, 19, 17, 0.88);
+  --drop-veil-dark: rgba(29, 27, 24, 0.88);
 
   /* 3-Layer Physical Elevation (Light, Suspended, Evenly Balanced) */
   --elevation-lift-light:
-    inset 0 1px 0 rgba(255, 255, 255, 0.94),
-    0 0 0 1px rgba(29, 27, 23, 0.045),
-    0 2px 6px -2px rgba(29, 27, 23, 0.04),
-    0 10px 28px -12px rgba(29, 27, 23, 0.085);
+    inset 0 1px 0 rgba(255, 254, 250, 0.94),
+    0 0 0 1px rgba(29, 27, 23, 0.042),
+    0 2px 6px -2px rgba(29, 27, 23, 0.036),
+    0 12px 30px -14px rgba(29, 27, 23, 0.08);
   --elevation-lift-dark:
-    inset 0 1px 0 rgba(255, 252, 245, 0.065),
-    0 0 0 1px rgba(255, 250, 240, 0.075),
-    0 2px 8px -2px rgba(0, 0, 0, 0.36),
-    0 14px 32px -12px rgba(0, 0, 0, 0.52);
+    inset 0 1px 0 rgba(255, 250, 240, 0.05),
+    0 0 0 1px rgba(255, 248, 236, 0.06),
+    0 2px 8px -2px rgba(10, 9, 7, 0.34),
+    0 14px 32px -12px rgba(10, 9, 7, 0.46);
 
   /* Resolved Fallbacks */
   --bg: var(--bg-light);
@@ -97,6 +136,15 @@
   --translated-line: var(--translated-line-light);
   --hairline: var(--hairline-light);
   --note-rule: var(--note-rule-light);
+  --rule-accent: var(--rule-accent-light);
+  --ring-track: var(--ring-track-light);
+  --dashed-rule: var(--dashed-rule-light);
+  --canvas-glow: var(--canvas-glow-light);
+  --grain-opacity: var(--grain-opacity-light);
+  --pill-shadow: var(--pill-shadow-light);
+  --focus-ring: var(--focus-ring-light);
+  --scrollbar-thumb: var(--scrollbar-thumb-light);
+  --scrollbar-thumb-hover: var(--scrollbar-thumb-hover-light);
   --backdrop: var(--backdrop-light);
   --drop-veil: var(--drop-veil-light);
   --elevation-lift: var(--elevation-lift-light);
@@ -110,20 +158,30 @@
   --text-zh: 1.0625rem;    /* 17px — balanced optical parity with 20px Newsreader */
   --text-ui: 0.8125rem;    /* 13px */
 
-  /* Asymmetric Apple Motion Curves */
+  /* Asymmetric Apple Motion Curves & Physics Spring Fallbacks */
   --ease-open: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-close: cubic-bezier(0.32, 0.04, 0.24, 1);
+  --ease-spring: cubic-bezier(0.22, 1.08, 0.36, 1);
+  --ease-spring-soft: cubic-bezier(0.22, 1, 0.36, 1);
   --dur-open: 300ms;
   --dur-close: 220ms;
+  --dur-thumb: 360ms;
+  --dur-micro: 160ms;
 }
 
-:root:has(> head > meta[name="color-scheme"][content="dark"]) {
-  color-scheme: dark;
-  --elevation-lift: var(--elevation-lift-dark);
-}
-:root:has(> head > meta[name="color-scheme"][content="light"]) {
-  color-scheme: light;
-  --elevation-lift: var(--elevation-lift-light);
+@supports (animation-timing-function: linear(0, 1)) {
+  :root {
+    /* Damped harmonic oscillator: stiffness 340, damping 28, mass 1 (2.5% overshoot) */
+    --ease-spring: linear(
+      0, 0.0913, 0.283, 0.4915, 0.6743, 0.8149, 0.9125, 0.9735,
+      1.0071, 1.022, 1.0256, 1.0232, 1.0182, 1.0129, 1.0082, 1.0047, 1
+    );
+    /* Critically damped spring: zero overshoot, velvety settle */
+    --ease-spring-soft: linear(
+      0, 0.1179, 0.3285, 0.5262, 0.6808, 0.7915, 0.8669, 0.9165,
+      0.9482, 0.9683, 0.9807, 0.9884, 0.993, 0.9958, 1
+    );
+  }
 }
 
 @media (prefers-color-scheme: dark) {
@@ -147,10 +205,34 @@
     --translated-line: var(--translated-line-dark);
     --hairline: var(--hairline-dark);
     --note-rule: var(--note-rule-dark);
+    --rule-accent: var(--rule-accent-dark);
+    --ring-track: var(--ring-track-dark);
+    --dashed-rule: var(--dashed-rule-dark);
+    --canvas-glow: var(--canvas-glow-dark);
+    --grain-opacity: var(--grain-opacity-dark);
+    --pill-shadow: var(--pill-shadow-dark);
+    --focus-ring: var(--focus-ring-dark);
+    --scrollbar-thumb: var(--scrollbar-thumb-dark);
+    --scrollbar-thumb-hover: var(--scrollbar-thumb-hover-dark);
     --backdrop: var(--backdrop-dark);
     --drop-veil: var(--drop-veil-dark);
     --elevation-lift: var(--elevation-lift-dark);
   }
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+  --canvas-glow: var(--canvas-glow-dark);
+  --grain-opacity: var(--grain-opacity-dark);
+  --pill-shadow: var(--pill-shadow-dark);
+  --elevation-lift: var(--elevation-lift-dark);
+}
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+  --canvas-glow: var(--canvas-glow-light);
+  --grain-opacity: var(--grain-opacity-light);
+  --pill-shadow: var(--pill-shadow-light);
+  --elevation-lift: var(--elevation-lift-light);
 }
 
 @supports (color: light-dark(white, black)) {
@@ -174,7 +256,24 @@
     --translated-line: light-dark(var(--translated-line-light), var(--translated-line-dark));
     --hairline: light-dark(var(--hairline-light), var(--hairline-dark));
     --note-rule: light-dark(var(--note-rule-light), var(--note-rule-dark));
+    --rule-accent: light-dark(var(--rule-accent-light), var(--rule-accent-dark));
+    --ring-track: light-dark(var(--ring-track-light), var(--ring-track-dark));
+    --dashed-rule: light-dark(var(--dashed-rule-light), var(--dashed-rule-dark));
+    --focus-ring: light-dark(var(--focus-ring-light), var(--focus-ring-dark));
+    --scrollbar-thumb: light-dark(var(--scrollbar-thumb-light), var(--scrollbar-thumb-dark));
+    --scrollbar-thumb-hover: light-dark(var(--scrollbar-thumb-hover-light), var(--scrollbar-thumb-hover-dark));
     --backdrop: light-dark(var(--backdrop-light), var(--backdrop-dark));
     --drop-veil: light-dark(var(--drop-veil-light), var(--drop-veil-dark));
+  }
+}
+
+@media (forced-colors: active) {
+  :root,
+  :root:has(> head > meta[name="color-scheme"][content="dark"]),
+  :root:has(> head > meta[name="color-scheme"][content="light"]) {
+    --canvas-glow: none;
+    --grain-opacity: 0;
+    --pill-shadow: none;
+    --elevation-lift: none;
   }
 }

@@ -8,7 +8,18 @@ function sendJson(res: ServerResponse, statusCode: number, body: unknown): void 
   res.statusCode = statusCode;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (statusCode === 413) {
+    res.setHeader('Connection', 'close');
+  }
   res.end(payload);
+}
+
+function asJsonObject(value: unknown): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new StorageError('Request body must be a JSON object', 400);
+  }
+  return value as Record<string, unknown>;
 }
 
 async function readJsonBody(req: IncomingMessage): Promise<unknown> {
@@ -44,7 +55,13 @@ export type ApiRequestHandler = (
 export function createApiHandler(storage: ArticleStorage): ApiRequestHandler {
   return async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
     const rawUrl = req.url ?? '/';
-    const url = new URL(rawUrl, 'http://localhost');
+    let url: URL;
+    try {
+      url = new URL(rawUrl, 'http://localhost');
+    } catch {
+      sendJson(res, 400, { error: 'Malformed URL' });
+      return true;
+    }
     const pathname = url.pathname;
 
     if (pathname !== '/api' && !pathname.startsWith('/api/')) {
@@ -62,7 +79,7 @@ export function createApiHandler(storage: ArticleStorage): ApiRequestHandler {
           return true;
         }
         if (method === 'POST') {
-          const body = (await readJsonBody(req)) as Record<string, unknown>;
+          const body = asJsonObject(await readJsonBody(req));
           const article = await storage.createArticle({
             title: body.title as string | undefined,
             content: body.content as string,
@@ -82,7 +99,7 @@ export function createApiHandler(storage: ArticleStorage): ApiRequestHandler {
           return true;
         }
         const id = decodeURIComponent(patchMatch[1]);
-        const body = (await readJsonBody(req)) as Record<string, unknown>;
+        const body = asJsonObject(await readJsonBody(req));
         const result = await storage.patchTranslations(
           id,
           body.translations as Record<string, string>,

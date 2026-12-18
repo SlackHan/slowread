@@ -4,18 +4,20 @@
 
 ### Completed in MVP
 - **Core English-to-Chinese Translation Experience**
-  - Warm Paper light & dark visual system with `Newsreader` 20px English and 17px Chinese typography.
-  - Refined **Paper Lift** interaction: single-layer sunlit ivory elevation, unified single-slot zero-jump editing, fading ink hairline, zero-chrome input box, global depth-of-field spotlight dimming, and re-click collapse.
-  - Dual layout (`自然段` / `分句流`) and visibility (`常驻` / `自动隐藏`) switches.
-  - Full IME-safe keyboard flow (`Enter`, `Shift+Enter`, `Tab`, `Shift+Tab`, `Esc`).
+  - Warm Paper light & glare-free **Warm Twilight** dark visual system (`#1D1B18` / `#262420` dark; `9.71:1` canvas / `8.75:1` card) with matching dark-mode `favicon.svg`, `Newsreader` 20px English, and 17px Chinese typography.
+  - Refined **Paper Lift** interaction: single-layer warm-ivory elevation, unified single-slot zero-jump editing, fading ink hairline, zero-chrome input box, global depth-of-field spotlight dimming, and re-click collapse.
+  - Dual layout (`自然段` / `分句流`) and visibility (`常驻` / `自动隐藏`) switches via sliding-thumb `SegmentedControl` with physics `linear()` springs and View Transitions (circular theme wipe & prose cross-fade).
+  - Full IME-safe keyboard flow (`Enter`, `Shift+Enter`, `Tab`, `Shift+Tab`, `Esc`, and `Ctrl/Cmd+K` library toggle).
+  - Quiet live save status (`本地自动保存` / `正在保存…` / `已保存 HH:MM`), article completion state (`全文已译完`, accented progress rail, and `ProgressRing` checkmarks in Library), and `ErrorBoundary` recovery (`纸面暂歇`).
 - **Sentence Segmentation Engine**
-  - `Intl.Segmenter('en', { granularity: 'sentence' })` + fallback regex splitter with protection for titles, abbreviations, multi-period acronyms, decimals, versions, and quoted speech.
-  - Verified by 20 unit tests including the full 5-paragraph, 20-sentence built-in starter article.
+  - `Intl.Segmenter('en', { granularity: 'sentence' })` + fallback regex splitter with protection for titles, abbreviations, multi-period acronyms, decimals, versions, URLs/emails, and quoted speech.
+  - Strips UTF-8 BOM, YAML frontmatter, CommonMark thematic breaks, and Markdown heading prefixes (`#`–`######`) on import.
+  - Verified by 41 unit & integration tests across 3 test files (`segmenter`, `storage`, `apiHandler`).
 - **Local File Persistence & Article Library**
-  - Lightweight single-port Node REST API (`/api/articles`) integrated into Vite dev & standalone production server.
-  - Atomic JSON writes under `data/articles/<id>.json` (gitignored, strictly local) with per-article write serialization, debounced auto-save, and `keepalive` unload flush.
+  - Lightweight single-port Node REST API (`/api/articles`) integrated into Vite dev & standalone production server (with `SlowReading.vbs` / `scripts/launch.mjs` zero-console desktop launcher and `/api/session` SSE auto-exit).
+  - Atomic JSON writes under `data/articles/<id>.json` (gitignored, strictly local) with per-article write lock, Windows `renameWithRetry`, corrupt-JSON resilience (list skipping + typed `500` on single read), per-article serialized frontend save queue, debounced auto-save, and `keepalive` unload flush.
   - Built-in starter document (`server/seed/sample.txt`) auto-seeded when local library is empty.
-  - Native `<dialog>` library & import sheet supporting `.txt` / `.md` upload, window-wide drag-and-drop, and direct text paste.
+  - Native `<dialog>` library & import sheet with `ProgressRing` indicators, supporting `.txt` / `.md` / `.markdown` upload (5 MB guard), window-wide drag-and-drop, and direct text paste.
 
 ---
 

@@ -14,25 +14,27 @@
 - **Single-port local server**: The local REST API (`/api/*`) runs directly as Vite middleware in dev (`npm run dev`, `http://127.0.0.1:5173`) and in a lightweight Node HTTP server for production (`npm start`).
 - **Directory map**:
   - `src/styles/tokens.css` & `src/styles/global.css` — All Warm Paper optical tokens, Paper Lift elevation, layout modes, and dialog styles.
-  - `src/lib/segmenter.ts` (+ `.test.ts`) — Pure English sentence segmentation (`Intl.Segmenter` + abbreviation/acronym/decimal/quote protection).
+  - `src/lib/segmenter.ts` (+ `.test.ts`) — Pure English sentence segmentation (`Intl.Segmenter` + abbreviation/acronym/decimal/quote/URL protection, plus BOM, YAML frontmatter, thematic break, and Markdown heading stripping).
   - `src/types/article.ts` — Shared frontend/backend types (`p<pIdx>-s<sIdx>` sentence IDs).
-  - `src/api/client.ts` — Typed REST client (`keepalive` supported for unload flush).
-  - `src/components/TopBar.tsx` — Minimal single-line header, 2px progress rail, layout/visibility segmented pills, Light/Dark scheme toggle, and Library trigger.
+  - `src/api/client.ts` — Typed REST client (`keepalive` unload flush, 15s timeout, empty/content-type handling).
+  - `src/components/TopBar.tsx` — Minimal single-line header, compositor `scaleX` progress rail, `SegmentedControl` pills, radial View Transition Light/Dark toggle, and Library trigger.
+  - `src/components/SegmentedControl.tsx` — Reusable native radio pill with subpixel-measured sliding spring thumb.
   - `src/components/ArticleReader.tsx` — Persistent-DOM reader implementing both Editorial (`分句流`) and Continuous Magazine (`自然段`) modes.
-  - `src/components/LibrarySheet.tsx` — Native `<dialog>` for switching/deleting articles and importing `.txt`/`.md` or pasted text.
-  - `server/storage.ts` (+ `.test.ts`) — Atomic JSON persistence (`data/articles/<id>.json`), strict ID regex validation, per-article write lock, and first-run seeding from `server/seed/sample.txt`.
+  - `src/components/LibrarySheet.tsx` — Native `<dialog>` with `ProgressRing` indicators for switching/deleting articles and importing `.txt`/`.md`/`.markdown` or pasted text.
+  - `src/components/ErrorBoundary.tsx` — Top-level calm crash recovery screen (`纸面暂歇`).
+  - `server/storage.ts` (+ `.test.ts`) — Atomic JSON persistence (`data/articles/<id>.json`), strict ID regex validation, per-article write lock, Windows `renameWithRetry`, corrupt-JSON resilience, and first-run seeding from `server/seed/sample.txt`.
   - `server/apiHandler.ts` (+ `.test.ts`) — REST handler (`GET/POST /api/articles`, `GET/DELETE /api/articles/:id`, `PATCH /api/articles/:id/translations`).
   - `server/seed/sample.txt` — Built-in starter article shipped with the app.
   - `data/articles/*.json` — Local-only user translation archives (**gitignored**; never commit personal data).
 
 ## 3. Non-Negotiable Visual & Interaction Laws
 Before editing any UI or CSS, read `docs/design-system.md`. Never violate these core decisions:
-1. **Warm Paper + Newsreader**: Light canvas `#F7F5F0` / Dark `#141311`; lifted card `#FFFEFB` / `#211F1C` (never cold `#FFFFFF` on warm paper). English in `Newsreader` `20px`; Chinese in clean sans `17px` (`line-height: 1.62`, `min-block-size: 1lh`).
+1. **Warm Paper + Newsreader**: Light canvas `#F7F5F0` / Dark `#1D1B18` (Warm Twilight); lifted card `#FFFEFB` / `#262420` (never cold `#FFFFFF` on warm paper). English in `Newsreader` `20px`; Chinese in clean sans `17px` (`line-height: 1.62`, `min-block-size: 1lh`).
 2. **Paper Lift (Single Layer Only)**: Never use nested "box-in-box" cards or thick outer borders. Active sentence + writing area lift together as one unified ivory sheet with 3-layer diffused elevation and a subtle fading ink hairline (`.writing-rule`).
 3. **Zero-Chrome Translation Input**: Inside the active translation card, keep **zero** placeholder text, **zero** hint text, **zero** visible buttons, and **zero** bottom toolbar. Actions are self-evident.
 4. **Unified Single Slot & Zero Layout Jump**: Keep sentence DOM persistent (never tear down DOM on click) so `grid-template-rows: 0fr <-> 1fr` glides smoothly. In `分句流`, the same `<textarea>` serves resting muted text and focused editing (`0px` vertical jump).
 5. **Dual Layout + Visibility Modes**: Always preserve both `自然段 | 分句流` and `常驻 | 自动隐藏` switches, plus re-click active sentence to collapse and global spotlight dimming.
-6. **IME-Safe Keyboard Flow**: Always guard `Enter` and `Tab` handlers with `e.nativeEvent.isComposing || e.keyCode === 229` so Chinese Pinyin confirmation never jumps sentences.
+6. **IME-Safe Keyboard Flow**: Always guard `Enter`, `Tab`, and `Escape` handlers (before `preventDefault()`) with `e.nativeEvent.isComposing || e.keyCode === 229` so Chinese Pinyin confirmation never jumps or collapses sentences.
 7. **CSS Discipline**: Never use `transition: all`; honor `prefers-reduced-motion: reduce`; keep `<meta name="color-scheme" content="light dark">` synced via `:root:has(...)` and `light-dark()` with `prefers-color-scheme` fallbacks.
 
 ## 4. Deep-Dive Docs (Read On Demand)

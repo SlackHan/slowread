@@ -171,21 +171,42 @@ export class ArticleStorage {
 
     try {
       await writeFile(tmpPath, payload, 'utf-8');
-      await rename(tmpPath, targetPath);
+      await this.renameWithRetry(tmpPath, targetPath);
     } catch (err) {
       await unlink(tmpPath).catch(() => {});
       throw err;
     }
   }
 
+  private async renameWithRetry(from: string, to: string): Promise<void> {
+    const delays = [40, 100, 200];
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await rename(from, to);
+        return;
+      } catch (err) {
+        const retryable =
+          isNodeError(err, 'EPERM') ||
+          isNodeError(err, 'EBUSY') ||
+          isNodeError(err, 'EACCES');
+        if (!retryable || attempt >= delays.length) {
+          throw err;
+        }
+        await new Promise((r) => setTimeout(r, delays[attempt]));
+      }
+    }
+  }
+
   private withArticleLock<T>(id: string, task: () => Promise<T>): Promise<T> {
     const previous = this.writeLocks.get(id) ?? Promise.resolve();
     const next = previous.catch(() => {}).then(task);
-    const tracked = next.finally(() => {
-      if (this.writeLocks.get(id) === tracked) {
-        this.writeLocks.delete(id);
-      }
-    });
+    const tracked: Promise<unknown> = next
+      .catch(() => {})
+      .finally(() => {
+        if (this.writeLocks.get(id) === tracked) {
+          this.writeLocks.delete(id);
+        }
+      });
     this.writeLocks.set(id, tracked);
     return next;
   }
@@ -201,9 +222,13 @@ export class ArticleStorage {
       if (!ARTICLE_ID_RE.test(id)) {
         continue;
       }
-      const article = await this.readArticleByPath(join(this.articlesDir, file));
-      if (article) {
-        summaries.push(toSummary(article));
+      try {
+        const article = await this.readArticleByPath(join(this.articlesDir, file));
+        if (article) {
+          summaries.push(toSummary(article));
+        }
+      } catch (err) {
+        console.warn(`[storage] skipping unreadable article file "${file}":`, err);
       }
     }
 
@@ -221,10 +246,48 @@ export class ArticleStorage {
   private async readArticleByPath(filePath: string): Promise<Article | null> {
     try {
       const raw = await readFile(filePath, 'utf-8');
-      return JSON.parse(raw) as Article;
+      const parsed = JSON.parse(raw) as unknown;
+      if (typeof parsed !== 'object' || parsed === null) {
+        throw new SyntaxError('Malformed article record');
+      }
+      const record = parsed as Record<string, unknown>;
+      const validParagraphs =
+        Array.isArray(record.paragraphs) &&
+        record.paragraphs.every(
+          (paragraph) =>
+            Array.isArray(paragraph) &&
+            paragraph.every(
+              (sentence) =>
+                typeof sentence === 'object' &&
+                sentence !== null &&
+                typeof (sentence as ArticleSentence).id === 'string' &&
+                typeof (sentence as ArticleSentence).text === 'string',
+            ),
+        );
+      if (
+        typeof record.id !== 'string' ||
+        typeof record.title !== 'string' ||
+        typeof record.createdAt !== 'string' ||
+        typeof record.updatedAt !== 'string' ||
+        !validParagraphs
+      ) {
+        throw new SyntaxError('Malformed article record');
+      }
+      const article = parsed as Article;
+      if (
+        typeof article.translations !== 'object' ||
+        article.translations === null ||
+        Array.isArray(article.translations)
+      ) {
+        article.translations = {};
+      }
+      return article;
     } catch (err) {
       if (isNodeError(err, 'ENOENT')) {
         return null;
+      }
+      if (err instanceof SyntaxError) {
+        throw new StorageError('Article data file is corrupt', 500);
       }
       throw err;
     }
@@ -285,6 +348,9 @@ export class ArticleStorage {
     for (const [key, value] of Object.entries(translationsPatch)) {
       if (typeof key !== 'string' || typeof value !== 'string') {
         throw new StorageError('Translation entries must be string pairs', 400);
+      }
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+        throw new StorageError('Invalid translation key', 400);
       }
     }
 

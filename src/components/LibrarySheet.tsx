@@ -1,8 +1,15 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { DragEvent, FormEvent } from 'react';
 import type { ArticleSummary, CreateArticleRequest } from '../types/article.ts';
+import { SegmentedControl } from './SegmentedControl.tsx';
+import type { SegmentedOption } from './SegmentedControl.tsx';
 
 export type LibraryTab = 'list' | 'import';
+
+const TAB_OPTIONS: readonly SegmentedOption<LibraryTab>[] = [
+  { value: 'list', label: '文章' },
+  { value: 'import', label: '导入' },
+];
 
 interface LibrarySheetProps {
   open: boolean;
@@ -66,12 +73,64 @@ async function closeTopLayerDialog(dialog: HTMLDialogElement): Promise<void> {
   }
 }
 
+export const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024;
+
 export function extractTitleFromFilename(filename: string): string {
-  return filename.replace(/\.(txt|md)$/i, '').trim();
+  return filename.replace(/\.(txt|md|markdown)$/i, '').trim();
 }
 
 export function isSupportedTextFile(file: File): boolean {
-  return /\.(txt|md)$/i.test(file.name);
+  return /\.(txt|md|markdown)$/i.test(file.name);
+}
+
+function ProgressRing({ completed, total }: { completed: number; total: number }) {
+  const ratio = total > 0 ? Math.min(1, Math.max(0, completed / total)) : 0;
+  const isDone = total > 0 && ratio >= 1;
+  const radius = 5.5;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference * (1 - ratio);
+
+  return (
+    <svg
+      className={`progress-ring${isDone ? ' is-done' : ''}`}
+      width="15"
+      height="15"
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+    >
+      <circle
+        className="progress-ring-track"
+        cx="8"
+        cy="8"
+        r={radius}
+        fill="none"
+        strokeWidth="1.6"
+      />
+      {isDone ? (
+        <path
+          className="progress-ring-check"
+          d="M5.2 8.2L7.1 10.1L10.9 6.1"
+          fill="none"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      ) : ratio > 0 ? (
+        <circle
+          className="progress-ring-arc"
+          cx="8"
+          cy="8"
+          r={radius}
+          fill="none"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={offset}
+          transform="rotate(-90 8 8)"
+        />
+      ) : null}
+    </svg>
+  );
 }
 
 export function LibrarySheet({
@@ -87,6 +146,7 @@ export function LibrarySheet({
   const idPrefix = useId();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const [tab, setTab] = useState<LibraryTab>(initialTab);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -107,24 +167,39 @@ export function LibrarySheet({
     }
   }, [onClose]);
 
-  // Sync React open prop with native showModal() / close()
-  useEffect(() => {
+  // Sync React open prop with native showModal() / close() before paint so tab never flashes or slides on open
+  useLayoutEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
 
     if (open) {
-      setTab(initialTab);
-      setConfirmDeleteId(null);
-      setErrorMsg(null);
-      setIsDragOver(false);
-      dialog.removeAttribute('data-closing');
       if (!dialog.open) {
+        if (tab !== initialTab) {
+          setTab(initialTab);
+          return;
+        }
+        setConfirmDeleteId(null);
+        setErrorMsg(null);
+        setIsDragOver(false);
+        dialog.removeAttribute('data-closing');
         dialog.showModal();
+        const rafId = requestAnimationFrame(() => {
+          const currentBtn = dialog.querySelector<HTMLElement>('[aria-current="page"]');
+          currentBtn?.scrollIntoView({ block: 'nearest' });
+        });
+        return () => cancelAnimationFrame(rafId);
       }
     } else if (dialog.open) {
       void closeTopLayerDialog(dialog);
     }
-  }, [open, initialTab]);
+  }, [open, initialTab, tab]);
+
+  // Auto-focus inline delete confirmation button when revealed
+  useEffect(() => {
+    if (confirmDeleteId === null) return;
+    const btn = dialogRef.current?.querySelector<HTMLButtonElement>('.row-confirm-delete');
+    btn?.focus();
+  }, [confirmDeleteId]);
 
   // Native dialog close / cancel + fallback light-dismiss for browsers without closedby
   useEffect(() => {
@@ -134,6 +209,9 @@ export function LibrarySheet({
     const handleClose = () => {
       dialog.removeAttribute('data-closing');
       setConfirmDeleteId(null);
+      setErrorMsg(null);
+      setIsDragOver(false);
+      setTab('list');
       onClose();
     };
 
@@ -148,19 +226,33 @@ export function LibrarySheet({
     dialog.addEventListener('cancel', handleCancel);
 
     const hasNativeClosedBy = 'closedBy' in HTMLDialogElement.prototype;
-    const handleBackdropClick = (event: MouseEvent) => {
-      if (event.target !== dialog) return;
+    let pointerDownOnBackdrop = false;
+
+    const isOutsideDialog = (event: MouseEvent | PointerEvent): boolean => {
       const rect = dialog.getBoundingClientRect();
-      const insideDialog =
-        rect.top <= event.clientY &&
-        event.clientY <= rect.top + rect.height &&
-        rect.left <= event.clientX &&
-        event.clientX <= rect.left + rect.width;
-      if (insideDialog) return;
+      return (
+        event.clientY < rect.top ||
+        event.clientY > rect.top + rect.height ||
+        event.clientX < rect.left ||
+        event.clientX > rect.left + rect.width
+      );
+    };
+
+    const handleBackdropPointerDown = (event: PointerEvent) => {
+      pointerDownOnBackdrop = event.target === dialog && isOutsideDialog(event);
+    };
+
+    const handleBackdropClick = (event: MouseEvent) => {
+      const startedOnBackdrop = pointerDownOnBackdrop;
+      pointerDownOnBackdrop = false;
+      if (!startedOnBackdrop || event.target !== dialog || !isOutsideDialog(event)) {
+        return;
+      }
       void closeTopLayerDialog(dialog);
     };
 
     if (!hasNativeClosedBy) {
+      dialog.addEventListener('pointerdown', handleBackdropPointerDown);
       dialog.addEventListener('click', handleBackdropClick);
     }
 
@@ -168,6 +260,7 @@ export function LibrarySheet({
       dialog.removeEventListener('close', handleClose);
       dialog.removeEventListener('cancel', handleCancel);
       if (!hasNativeClosedBy) {
+        dialog.removeEventListener('pointerdown', handleBackdropPointerDown);
         dialog.removeEventListener('click', handleBackdropClick);
       }
     };
@@ -176,7 +269,11 @@ export function LibrarySheet({
   const handleImportFile = async (file: File) => {
     setErrorMsg(null);
     if (!isSupportedTextFile(file)) {
-      setErrorMsg('仅支持 .txt 或 .md 文本文件');
+      setErrorMsg('仅支持 .txt、.md 或 .markdown 文本文件');
+      return;
+    }
+    if (file.size > MAX_IMPORT_FILE_BYTES) {
+      setErrorMsg('文件过大，请控制在 5 MB 以内');
       return;
     }
 
@@ -231,11 +328,32 @@ export function LibrarySheet({
   };
 
   const handleConfirmDelete = async (id: string) => {
+    if (deletingId !== null) return;
+    const deletedIndex = articles.findIndex((item) => item.id === id);
     setDeletingId(id);
     setErrorMsg(null);
     try {
       await onDeleteArticle(id);
       setConfirmDeleteId(null);
+      requestAnimationFrame(() => {
+        const dialog = dialogRef.current;
+        if (!dialog || !dialog.open) return;
+        const rows = dialog.querySelectorAll<HTMLButtonElement>('.article-row-main');
+        if (rows.length > 0) {
+          const nextIdx =
+            deletedIndex >= 0 ? Math.min(deletedIndex, rows.length - 1) : 0;
+          rows[nextIdx]?.focus();
+          return;
+        }
+        const emptyCta = dialog.querySelector<HTMLButtonElement>(
+          '.library-empty .quiet-link-btn',
+        );
+        if (emptyCta) {
+          emptyCta.focus();
+          return;
+        }
+        closeBtnRef.current?.focus();
+      });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '删除失败，请重试');
     } finally {
@@ -267,37 +385,20 @@ export function LibrarySheet({
           文章库与导入
         </h2>
 
-        <div className="segmented" role="radiogroup" aria-label="文章库切换">
-          <input
-            type="radio"
-            name={`${idPrefix}-sheet-tab`}
-            id={`${idPrefix}-tab-list`}
-            value="list"
-            checked={tab === 'list'}
-            onChange={() => {
-              setTab('list');
-              setConfirmDeleteId(null);
-              setErrorMsg(null);
-            }}
-          />
-          <label htmlFor={`${idPrefix}-tab-list`}>文章</label>
-
-          <input
-            type="radio"
-            name={`${idPrefix}-sheet-tab`}
-            id={`${idPrefix}-tab-import`}
-            value="import"
-            checked={tab === 'import'}
-            onChange={() => {
-              setTab('import');
-              setConfirmDeleteId(null);
-              setErrorMsg(null);
-            }}
-          />
-          <label htmlFor={`${idPrefix}-tab-import`}>导入</label>
-        </div>
+        <SegmentedControl
+          name={`${idPrefix}-sheet-tab`}
+          ariaLabel="文章库切换"
+          options={TAB_OPTIONS}
+          value={tab}
+          onChange={(nextTab) => {
+            setTab(nextTab);
+            setConfirmDeleteId(null);
+            setErrorMsg(null);
+          }}
+        />
 
         <button
+          ref={closeBtnRef}
           type="button"
           className="icon-pill"
           onClick={requestClose}
@@ -331,7 +432,8 @@ export function LibrarySheet({
           }
         }}
       >
-        {tab === 'list' ? (
+        <div className="sheet-tab-panel" key={tab}>
+          {tab === 'list' ? (
           articles.length > 0 ? (
             <>
               <ul className="article-list">
@@ -358,10 +460,16 @@ export function LibrarySheet({
                               aria-hidden="true"
                             />
                           ) : null}
-                          <span className="article-row-title">{item.title}</span>
+                          <span className="article-row-title" lang="en">{item.title}</span>
                         </span>
                         <span className="article-row-meta">
-                          {item.translatedCount} / {item.sentenceCount}
+                          <ProgressRing
+                            completed={item.translatedCount}
+                            total={item.sentenceCount}
+                          />
+                          <span>
+                            {item.translatedCount} / {item.sentenceCount}
+                          </span>
                         </span>
                       </button>
 
@@ -370,7 +478,7 @@ export function LibrarySheet({
                           <button
                             type="button"
                             className="row-confirm-delete"
-                            disabled={isDeleting}
+                            disabled={deletingId !== null}
                             onClick={() => void handleConfirmDelete(item.id)}
                           >
                             {isDeleting ? '删除中…' : '确认删除'}
@@ -381,6 +489,7 @@ export function LibrarySheet({
                             className="row-delete-icon"
                             aria-label={`删除文章 ${item.title}`}
                             title="删除文章"
+                            disabled={deletingId !== null}
                             onClick={() => setConfirmDeleteId(item.id)}
                           >
                             <svg
@@ -435,6 +544,9 @@ export function LibrarySheet({
               onDragLeave={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
+                if (e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                  return;
+                }
                 setIsDragOver(false);
               }}
               onDrop={handleDropZoneDrop}
@@ -442,7 +554,7 @@ export function LibrarySheet({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".txt,.md,text/plain,text/markdown"
+                accept=".txt,.md,.markdown,text/plain,text/markdown"
                 className="visually-hidden"
                 disabled={isSubmitting}
                 onChange={(e) => {
@@ -508,7 +620,8 @@ export function LibrarySheet({
               </div>
             </form>
           </div>
-        )}
+          )}
+        </div>
       </div>
     </dialog>
   );

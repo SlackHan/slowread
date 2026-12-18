@@ -112,7 +112,7 @@ const MID_SENTENCE_ELLIPSIS_RE = /\.\.\.(?=\s+[a-z])/g;
 
 // URLs and email addresses (protect internal periods, preserve trailing sentence punctuation)
 const URL_OR_EMAIL_RE =
-  /(?:https?:\/\/[^\s]+|www\.[^\s]+|\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b)/g;
+  /(?:https?:\/\/[^\s]+|www\.[^\s]+|\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b)/gi;
 
 let cachedIntlSegmenter: Intl.Segmenter | null | undefined;
 
@@ -258,6 +258,52 @@ export function segmentParagraph(
     .filter(Boolean);
 }
 
+const YAML_KEY_LINE_RE =
+  /^(?:[A-Za-z0-9_.-]+|"[^"]+"|'[^']+')[ \t]*:(?:[ \t]|$)/;
+
+function isYamlFrontmatterLine(line: string): boolean {
+  if (!line.trim()) return true;
+  if (/^[ \t]+/.test(line)) return true;
+  if (/^#/.test(line)) return true;
+  if (/^-(?:[ \t]|$)/.test(line)) return true;
+  return YAML_KEY_LINE_RE.test(line);
+}
+
+function stripFrontmatter(text: string): string {
+  const openingMatch = text.match(/^---[ \t]*\n/);
+  if (!openingMatch) return text;
+
+  const rest = text.slice(openingMatch[0].length);
+  const lines = rest.split('\n');
+  // A blank line right after opening `---` marks a thematic break, not YAML frontmatter
+  if (lines.length === 0 || !lines[0].trim()) return text;
+
+  let closingIndex = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^(?:---|\.\.\.)[ \t]*$/.test(lines[i])) {
+      closingIndex = i;
+      break;
+    }
+    if (!isYamlFrontmatterLine(lines[i])) {
+      return text;
+    }
+  }
+
+  if (closingIndex === -1) return text;
+  return lines
+    .slice(closingIndex + 1)
+    .join('\n')
+    .replace(/^\n+/, '');
+}
+
+function isThematicBreak(block: string): boolean {
+  return /^([-*_])(?:[ \t]*\1){2,}[ \t]*$/.test(block.trim());
+}
+
+function stripMarkdownHeadingPrefix(line: string): string {
+  return line.replace(/^#{1,6}\s+/, '').trim();
+}
+
 function isLikelyTitleBlock(block: string, totalBlocks: number): boolean {
   if (totalBlocks < 2) {
     return false;
@@ -265,11 +311,16 @@ function isLikelyTitleBlock(block: string, totalBlocks: number): boolean {
   if (block.includes('\n')) {
     return false;
   }
-  if (block.length > MAX_AUTO_TITLE_LENGTH) {
+  const cleaned = stripMarkdownHeadingPrefix(block);
+  if (!cleaned || cleaned.length > MAX_AUTO_TITLE_LENGTH) {
     return false;
   }
+  // Explicit Markdown H1-H6 heading line is always a title block
+  if (/^#{1,6}\s+/.test(block) && !/[.!?]["”'’)\]]*$/.test(cleaned)) {
+    return true;
+  }
   // A title block should not end with sentence-ending punctuation (. ! ?)
-  if (/[.!?]["”'’)\]]*$/.test(block)) {
+  if (/[.!?]["”'’)\]]*$/.test(cleaned)) {
     return false;
   }
   return true;
@@ -282,7 +333,9 @@ export function segmentArticleText(
   rawText: string,
   explicitTitle?: string,
 ): SegmentedArticle {
-  const normalized = rawText.replace(/\r\n?/g, '\n').trim();
+  const normalized = stripFrontmatter(
+    rawText.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim(),
+  ).trim();
   const trimmedExplicitTitle = explicitTitle?.trim();
 
   if (!normalized) {
@@ -295,7 +348,7 @@ export function segmentArticleText(
   const blocks = normalized
     .split(/\n\s*\n+/)
     .map((block) => block.trim())
-    .filter(Boolean);
+    .filter((block) => Boolean(block) && !isThematicBreak(block));
 
   if (blocks.length === 0) {
     return {
@@ -311,7 +364,7 @@ export function segmentArticleText(
     title = trimmedExplicitTitle;
     bodyBlocks = blocks;
   } else if (isLikelyTitleBlock(blocks[0], blocks.length)) {
-    title = blocks[0];
+    title = stripMarkdownHeadingPrefix(blocks[0]);
     bodyBlocks = blocks.slice(1);
   } else {
     title = 'Untitled';
@@ -319,7 +372,12 @@ export function segmentArticleText(
   }
 
   const paragraphs = bodyBlocks
-    .map((block) => segmentParagraph(block))
+    .map((block) => {
+      const cleanedBlock = !block.includes('\n') && /^#{1,6}\s+/.test(block)
+        ? stripMarkdownHeadingPrefix(block)
+        : block;
+      return segmentParagraph(cleanedBlock);
+    })
     .filter((sentences) => sentences.length > 0);
 
   return { title, paragraphs };

@@ -1,4 +1,7 @@
-import { useEffect, useId } from 'react';
+import { useEffect } from 'react';
+import type { MouseEvent as ReactMouseEvent } from 'react';
+import { SegmentedControl } from './SegmentedControl.tsx';
+import type { SegmentedOption } from './SegmentedControl.tsx';
 
 export type LayoutMode = 'magazine' | 'editorial';
 export type VisibilityMode = 'bilingual' | 'auto-hide';
@@ -13,7 +16,39 @@ interface TopBarProps {
   onOpenLibrary: () => void;
 }
 
+interface ViewTransitionLike {
+  ready: Promise<void>;
+  finished: Promise<void>;
+}
+
+type DocumentWithViewTransition = Document & {
+  startViewTransition?: (updateCallback: () => void) => ViewTransitionLike;
+};
+
 const COLOR_SCHEME_STORAGE_KEY = 'ep-color-scheme';
+
+const LAYOUT_OPTIONS: readonly SegmentedOption<LayoutMode>[] = [
+  { value: 'magazine', label: '自然段' },
+  { value: 'editorial', label: '分句流' },
+];
+
+const VISIBILITY_OPTIONS: readonly SegmentedOption<VisibilityMode>[] = [
+  { value: 'bilingual', label: '常驻' },
+  { value: 'auto-hide', label: '自动隐藏' },
+];
+
+type NavigatorWithUAData = Navigator & {
+  userAgentData?: { platform?: string };
+};
+
+export function getIsMac(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const uaDataPlatform = (navigator as NavigatorWithUAData).userAgentData?.platform;
+  if (uaDataPlatform) {
+    return /mac|iphone|ipad|ipod/i.test(uaDataPlatform);
+  }
+  return /Mac|iPhone|iPad|iPod|Macintosh/i.test(navigator.userAgent);
+}
 
 function getMetaColorScheme(): HTMLMetaElement | null {
   return document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
@@ -28,9 +63,13 @@ export function TopBar({
   onVisibilityChange,
   onOpenLibrary,
 }: TopBarProps) {
-  const idPrefix = useId();
   const progressPct =
     sentenceCount > 0 ? Math.round((translatedCount / sentenceCount) * 100) : 0;
+  const progressScale =
+    sentenceCount > 0 ? Math.min(1, Math.max(0, translatedCount / sentenceCount)) : 0;
+  const isComplete = sentenceCount > 0 && translatedCount >= sentenceCount;
+  const isMac = getIsMac();
+  const libraryShortcutHint = isMac ? '⌘K' : 'Ctrl+K';
 
   useEffect(() => {
     const handleStorage = (e: StorageEvent) => {
@@ -47,7 +86,7 @@ export function TopBar({
     return () => window.removeEventListener('storage', handleStorage);
   }, []);
 
-  const handleToggleScheme = () => {
+  const handleToggleScheme = (event: ReactMouseEvent<HTMLButtonElement>) => {
     const meta = getMetaColorScheme();
     if (!meta) return;
 
@@ -66,20 +105,84 @@ export function TopBar({
       stored === 'light' || stored === 'dark' ? stored : systemScheme;
     const target = rendered === 'dark' ? 'light' : 'dark';
 
-    if (target === systemScheme) {
-      try {
-        localStorage.removeItem(COLOR_SCHEME_STORAGE_KEY);
-      } catch {
-        // Ignore storage errors
+    let applied = false;
+    const applyScheme = () => {
+      if (applied) return;
+      applied = true;
+      if (target === systemScheme) {
+        try {
+          localStorage.removeItem(COLOR_SCHEME_STORAGE_KEY);
+        } catch {
+          // Ignore storage errors
+        }
+        meta.content = 'light dark';
+      } else {
+        try {
+          localStorage.setItem(COLOR_SCHEME_STORAGE_KEY, target);
+        } catch {
+          // Ignore storage errors
+        }
+        meta.content = target;
       }
-      meta.content = 'light dark';
-    } else {
-      try {
-        localStorage.setItem(COLOR_SCHEME_STORAGE_KEY, target);
-      } catch {
-        // Ignore storage errors
+    };
+
+    const doc = document as DocumentWithViewTransition;
+    const root = document.documentElement;
+    if (
+      typeof doc.startViewTransition !== 'function' ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+      root.dataset.vt !== undefined
+    ) {
+      applyScheme();
+      return;
+    }
+
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const endRadius = Math.hypot(
+      Math.max(x, window.innerWidth - x),
+      Math.max(y, window.innerHeight - y),
+    );
+
+    root.dataset.vt = 'theme';
+
+    try {
+      const transition = doc.startViewTransition(applyScheme);
+      void transition.ready
+        .then(() => {
+          try {
+            root.animate(
+              {
+                clipPath: [
+                  `circle(0px at ${x}px ${y}px)`,
+                  `circle(${endRadius}px at ${x}px ${y}px)`,
+                ],
+              },
+              {
+                duration: 480,
+                easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                pseudoElement: '::view-transition-new(root)',
+              },
+            );
+          } catch {
+            // Ignore pseudo-element animation errors on partial implementations
+          }
+        })
+        .catch(() => {});
+
+      void transition.finished
+        .catch(() => {})
+        .finally(() => {
+          if (root.dataset.vt === 'theme') {
+            delete root.dataset.vt;
+          }
+        });
+    } catch {
+      if (root.dataset.vt === 'theme') {
+        delete root.dataset.vt;
       }
-      meta.content = target;
+      applyScheme();
     }
   };
 
@@ -87,8 +190,8 @@ export function TopBar({
     <>
       <div className="progress-rail" aria-hidden="true">
         <div
-          className="progress-fill"
-          style={{ width: `${progressPct}%` }}
+          className={`progress-fill${isComplete ? ' is-complete' : ''}`}
+          style={{ transform: `scaleX(${progressScale})` }}
         />
       </div>
 
@@ -99,7 +202,9 @@ export function TopBar({
               type="button"
               className="brand-trigger"
               onClick={onOpenLibrary}
+              title={`文章库与导入 (${libraryShortcutHint})`}
               aria-label="打开文章库与导入"
+              aria-keyshortcuts="Control+K Meta+K"
             >
               <span className="brand-icon" aria-hidden="true">
                 <svg
@@ -118,55 +223,29 @@ export function TopBar({
               </span>
               <span className="brand-name">Slow Reading</span>
             </button>
-            <span className="brand-progress" aria-label="翻译进度">
+            <span
+              className={`brand-progress${isComplete ? ' is-complete' : ''}`}
+              role="status"
+              aria-label={`翻译进度 ${progressPct}%`}
+            >
               {translatedCount} / {sentenceCount}
             </span>
           </div>
 
           <div className="controls" role="toolbar" aria-label="视图与主题控制">
-            <div className="segmented" role="radiogroup" aria-label="排版形态">
-              <input
-                type="radio"
-                name={`${idPrefix}-layout`}
-                id={`${idPrefix}-layout-magazine`}
-                value="magazine"
-                checked={layout === 'magazine'}
-                onChange={() => onLayoutChange('magazine')}
-              />
-              <label htmlFor={`${idPrefix}-layout-magazine`}>自然段</label>
+            <SegmentedControl
+              ariaLabel="排版形态"
+              options={LAYOUT_OPTIONS}
+              value={layout}
+              onChange={onLayoutChange}
+            />
 
-              <input
-                type="radio"
-                name={`${idPrefix}-layout`}
-                id={`${idPrefix}-layout-editorial`}
-                value="editorial"
-                checked={layout === 'editorial'}
-                onChange={() => onLayoutChange('editorial')}
-              />
-              <label htmlFor={`${idPrefix}-layout-editorial`}>分句流</label>
-            </div>
-
-            <div className="segmented" role="radiogroup" aria-label="译文显示">
-              <input
-                type="radio"
-                name={`${idPrefix}-visibility`}
-                id={`${idPrefix}-vis-bilingual`}
-                value="bilingual"
-                checked={visibility === 'bilingual'}
-                onChange={() => onVisibilityChange('bilingual')}
-              />
-              <label htmlFor={`${idPrefix}-vis-bilingual`}>常驻</label>
-
-              <input
-                type="radio"
-                name={`${idPrefix}-visibility`}
-                id={`${idPrefix}-vis-hide`}
-                value="auto-hide"
-                checked={visibility === 'auto-hide'}
-                onChange={() => onVisibilityChange('auto-hide')}
-              />
-              <label htmlFor={`${idPrefix}-vis-hide`}>自动隐藏</label>
-            </div>
+            <SegmentedControl
+              ariaLabel="译文显示"
+              options={VISIBILITY_OPTIONS}
+              value={visibility}
+              onChange={onVisibilityChange}
+            />
 
             <button
               type="button"

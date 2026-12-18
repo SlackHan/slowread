@@ -39,8 +39,9 @@ npm run app
 ## 日常使用
 
 - **开始翻译**：点击任意英文句子，卡片轻浮托起后直接打字；再次点击同一句或点击空白处收起。
-- **键盘心流**：`Enter` / `Tab` 切下一句（已做中文输入法防误触）、`Shift+Tab` 上一句、`Shift+Enter` 换行、`Esc` 退出聚光。
-- **导入文章**：点击左上角 `Slow Reading` 打开文章库与导入浮层，或直接将 `.txt` / `.md` 文件拖入页面。
+- **键盘心流**：`Enter` / `Tab` 切下一句（已做中文输入法防误触）、`Shift+Tab` 上一句、`Shift+Enter` 换行、`Esc` 退出聚光、`Ctrl/Cmd+K` 快速打开/关闭文章库。
+- **导入文章**：点击左上角 `Slow Reading`（或按 `Ctrl/Cmd+K`）打开文章库与导入浮层，或直接将 `.txt` / `.md` / `.markdown` 文件拖入页面（自动清理 YAML frontmatter、分隔线与标题井号）。
+- **静默反馈**：底部安静显示自动保存状态（`本地自动保存` / `正在保存…` / `已保存 HH:MM`）；全文译完后自动切换为完成提示与进度圆环对勾。
 - **数据存储**：你的所有文章和译文进度均以明文 JSON 实时自动保存在本地 `data/articles/` 目录（已加入 `.gitignore`，不会混入代码版本库）。首次运行若目录为空，会自动载入内置开始文档 `server/seed/sample.txt`。
 
 ## 项目结构
@@ -50,9 +51,11 @@ npm run app
 ├── docs/
 │   ├── design-system.md      # Warm Paper × Paper Lift 视觉与交互规范
 │   └── roadmap.md            # 已完成能力与后续演进清单
+├── public/favicon.svg        # 随系统明暗配色的应用图标
+├── scripts/launch.mjs        # 桌面无框启动脚本（配合 SlowReading.vbs）
 ├── src/
 │   ├── api/                  # 本地 REST API 客户端
-│   ├── components/           # TopBar、ArticleReader、LibrarySheet
+│   ├── components/           # TopBar、SegmentedControl、ArticleReader、LibrarySheet、ErrorBoundary
 │   ├── lib/                  # 英文分句引擎与单元测试
 │   ├── styles/               # tokens.css 与 global.css
 │   └── types/                # 前后端共享类型

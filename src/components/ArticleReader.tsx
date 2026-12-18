@@ -29,6 +29,17 @@ interface IndexedSentence {
   index: number;
 }
 
+const SUPPORTS_FIELD_SIZING =
+  typeof CSS !== 'undefined' &&
+  typeof CSS.supports === 'function' &&
+  CSS.supports('field-sizing', 'content');
+
+function syncTextareaHeightFallback(el: HTMLTextAreaElement | null): void {
+  if (!el || SUPPORTS_FIELD_SIZING) return;
+  el.style.height = 'auto';
+  el.style.height = `${el.scrollHeight}px`;
+}
+
 export function ArticleReader({
   articleId,
   paragraphs,
@@ -42,12 +53,16 @@ export function ArticleReader({
 }: ArticleReaderProps) {
   const isContinuous = layout === 'magazine' && visibility === 'auto-hide';
 
+  const articleRef = useRef<HTMLElement | null>(null);
   const editorialTextareasRef = useRef<Map<string, HTMLTextAreaElement>>(
     new Map(),
   );
   const paraTextareasRef = useRef<Map<number, HTMLTextAreaElement>>(new Map());
   const lastDrawerSentenceRef = useRef<Map<number, string>>(new Map());
   const moveCaretToEndRef = useRef<boolean>(true);
+  const isEditorFocusedRef = useRef<boolean>(false);
+  const prevActiveIdRef = useRef<string | null>(null);
+  const prevIsContinuousRef = useRef<boolean>(isContinuous);
 
   const { flatSentences, sentenceById } = useMemo(() => {
     const flat: IndexedSentence[] = [];
@@ -73,9 +88,41 @@ export function ArticleReader({
 
   const activeSentence = activeId !== null ? (sentenceById.get(activeId) ?? null) : null;
 
-  if (activeSentence !== null) {
-    lastDrawerSentenceRef.current.set(activeSentence.pIdx, activeSentence.id);
-  }
+  useLayoutEffect(() => {
+    if (activeSentence !== null) {
+      lastDrawerSentenceRef.current.set(activeSentence.pIdx, activeSentence.id);
+    }
+  }, [activeSentence]);
+
+  // Fallback textarea auto-height for engines without `field-sizing: content`
+  const syncAllVisibleFallbackHeights = useCallback(() => {
+    if (SUPPORTS_FIELD_SIZING) return;
+    editorialTextareasRef.current.forEach((el) => {
+      if (el.closest('.unified-slot.is-open')) {
+        syncTextareaHeightFallback(el);
+      }
+    });
+    if (activeSentence !== null) {
+      const paraEl = paraTextareasRef.current.get(activeSentence.pIdx) ?? null;
+      syncTextareaHeightFallback(paraEl);
+    }
+  }, [activeSentence]);
+
+  useLayoutEffect(() => {
+    syncAllVisibleFallbackHeights();
+  }, [syncAllVisibleFallbackHeights, visibility, isContinuous, articleId, translations]);
+
+  useLayoutEffect(() => {
+    if (SUPPORTS_FIELD_SIZING) return;
+    const container = articleRef.current;
+    if (!container || typeof ResizeObserver === 'undefined') return;
+
+    const observer = new ResizeObserver(() => {
+      syncAllVisibleFallbackHeights();
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [syncAllVisibleFallbackHeights]);
 
   const activate = useCallback(
     (id: string | null, moveCaretToEnd = true) => {
@@ -115,6 +162,11 @@ export function ArticleReader({
 
   // Focus & gentle auto-scroll when active sentence or render mode changes
   useLayoutEffect(() => {
+    const activeChanged = activeId !== prevActiveIdRef.current;
+    const modeChanged = isContinuous !== prevIsContinuousRef.current;
+    prevActiveIdRef.current = activeId;
+    prevIsContinuousRef.current = isContinuous;
+
     if (activeSentence === null) {
       const activeEl = document.activeElement;
       if (
@@ -123,6 +175,7 @@ export function ArticleReader({
       ) {
         activeEl.blur();
       }
+      isEditorFocusedRef.current = false;
       return;
     }
 
@@ -132,22 +185,47 @@ export function ArticleReader({
 
     if (!focusTarget) return;
 
+    syncTextareaHeightFallback(focusTarget);
+
+    // Avoid stealing keyboard focus back from .topbar controls on mode switches
+    const shouldFocus = activeChanged || (modeChanged && isEditorFocusedRef.current);
+    if (!shouldFocus) return;
+
     focusTarget.focus({ preventScroll: true });
     if (moveCaretToEndRef.current) {
       const len = focusTarget.value.length;
       focusTarget.setSelectionRange(len, len);
     }
 
-    const rect = focusTarget.getBoundingClientRect();
-    if (rect.top < 110 || rect.bottom > window.innerHeight - 90) {
-      focusTarget.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-  }, [activeSentence, isContinuous]);
+    const scrollTarget =
+      focusTarget.closest('.sentence-block') ??
+      focusTarget.closest('.para-drawer-shell') ??
+      focusTarget;
+
+    const rafId = window.requestAnimationFrame(() => {
+      if (!scrollTarget.isConnected) return;
+      const rect = scrollTarget.getBoundingClientRect();
+      if (rect.top < 110 || rect.bottom > window.innerHeight - 90) {
+        const prefersReducedMotion = window.matchMedia(
+          '(prefers-reduced-motion: reduce)',
+        ).matches;
+        scrollTarget.scrollIntoView({
+          behavior: prefersReducedMotion ? 'auto' : 'smooth',
+          block: 'center',
+        });
+      }
+    });
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [activeId, activeSentence, isContinuous]);
 
   // Outside click closes active spotlight
   useEffect(() => {
     const handleDocumentClick = (e: MouseEvent) => {
       if (activeId === null || isDialogOpen) return;
+      if (window.getSelection()?.toString().trim()) return;
       const target = e.target;
       if (
         target instanceof Element &&
@@ -175,14 +253,14 @@ export function ArticleReader({
       const target = e.target;
       if (
         target instanceof Element &&
-        target.closest('input, textarea, button, select, a, dialog')
+        target.closest('input, textarea, button, select, a, dialog, [role="button"]')
       ) {
         return;
       }
 
       if (e.key === 'Tab' || e.key === 'Enter') {
-        e.preventDefault();
         if (e.isComposing || e.keyCode === 229) return;
+        e.preventDefault();
         const firstUntranslated = flatSentences.find(
           (s) => !(translations[s.id] ?? '').trim(),
         );
@@ -201,18 +279,17 @@ export function ArticleReader({
     e: ReactKeyboardEvent<HTMLTextAreaElement>,
     sentenceId: string | null,
   ) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (sentenceId === null) return;
 
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
       moveSentence(sentenceId, 1);
       return;
     }
 
     if (e.key === 'Tab') {
       e.preventDefault();
-      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
       moveSentence(sentenceId, e.shiftKey ? -1 : 1);
       return;
     }
@@ -225,6 +302,7 @@ export function ArticleReader({
 
   return (
     <article
+      ref={articleRef}
       className={`article-body${activeSentence !== null ? ' has-active' : ''}`}
     >
       {paragraphs.map((para, pIdx) => {
@@ -240,7 +318,7 @@ export function ArticleReader({
 
           return (
             <section className="paragraph" key={`${articleId}-p-${pIdx}`}>
-              <p className="para-continuous">
+              <p className="para-continuous" lang="en">
                 {para.map((sentence, sIdx) => {
                   const isActive = activeId === sentence.id;
                   const hasText = (translations[sentence.id] ?? '').trim().length > 0;
@@ -266,6 +344,7 @@ export function ArticleReader({
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault();
+                            e.stopPropagation();
                             toggleSentence(sentence.id);
                           }
                         }}
@@ -309,11 +388,19 @@ export function ArticleReader({
                         }}
                         id={`para-editor-${pIdx}`}
                         className="editor-textarea"
+                        lang="zh-CN"
                         rows={1}
                         readOnly={!isDrawerOpen}
                         tabIndex={isDrawerOpen ? 0 : -1}
                         value={drawerValue}
+                        onFocus={() => {
+                          isEditorFocusedRef.current = true;
+                        }}
+                        onBlur={() => {
+                          isEditorFocusedRef.current = false;
+                        }}
                         onChange={(e) => {
+                          syncTextareaHeightFallback(e.currentTarget);
                           if (isDrawerOpen && activeSentence) {
                             onTranslationChange(activeSentence.id, e.target.value);
                           }
@@ -371,7 +458,7 @@ export function ArticleReader({
                       toggleSentence(sentence.id);
                     }}
                   >
-                    <span className="sentence-text">{sentence.text}</span>
+                    <span className="sentence-text" lang="en">{sentence.text}</span>
                   </button>
 
                   <div
@@ -403,10 +490,17 @@ export function ArticleReader({
                           }}
                           id={`editor-${sentence.id}`}
                           className="editor-textarea"
+                          lang="zh-CN"
                           rows={1}
                           readOnly={!isActive}
                           tabIndex={isActive ? 0 : -1}
                           value={rawVal}
+                          onFocus={() => {
+                            isEditorFocusedRef.current = true;
+                          }}
+                          onBlur={() => {
+                            isEditorFocusedRef.current = false;
+                          }}
                           onClick={(e) => {
                             e.stopPropagation();
                             if (!isActive) {
@@ -414,6 +508,7 @@ export function ArticleReader({
                             }
                           }}
                           onChange={(e) => {
+                            syncTextareaHeightFallback(e.currentTarget);
                             onTranslationChange(sentence.id, e.target.value);
                           }}
                           onKeyDown={(e) => handleEditorKeyDown(e, sentence.id)}

@@ -1,7 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect width="64" height="64" rx="16" fill="#F7F5F0"/>
-  <rect x="10" y="12" width="44" height="40" rx="10" fill="#FFFEFB" stroke="#E5E1D8" stroke-width="1.5"/>
-  <line x1="19" y1="24" x2="45" y2="24" stroke="#1D1B18" stroke-width="2.6" stroke-linecap="round"/>
-  <line x1="19" y1="31.5" x2="37" y2="31.5" stroke="#1D1B18" stroke-width="2.6" stroke-linecap="round" opacity="0.72"/>
-  <line x1="19" y1="39.5" x2="31" y2="39.5" stroke="#3D5C4B" stroke-width="2.6" stroke-linecap="round"/>
+  <style>
+    .bg { fill: #F7F5F0; }
+    .card { fill: #FFFEFB; stroke: #E5E1D8; }
+    .ink { stroke: #1D1B18; }
+    .accent { stroke: #3D5C4B; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #1D1B18; }
+      .card { fill: #262420; stroke: #3A3630; }
+      .ink { stroke: #C9C2B5; }
+      .accent { stroke: #84A994; }
+    }
+  </style>
+  <rect class="bg" width="64" height="64" rx="16"/>
+  <rect class="card" x="10" y="12" width="44" height="40" rx="10" stroke-width="1.5"/>
+  <line class="ink" x1="19" y1="24" x2="45" y2="24" stroke-width="2.6" stroke-linecap="round"/>
+  <line class="ink" x1="19" y1="31.5" x2="37" y2="31.5" stroke-width="2.6" stroke-linecap="round" opacity="0.68"/>
+  <line class="accent" x1="19" y1="39.5" x2="31" y2="39.5" stroke-width="2.6" stroke-linecap="round"/>
 </svg>

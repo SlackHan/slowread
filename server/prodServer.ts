@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
-import { extname, join, relative, resolve } from 'node:path';
+import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { ArticleStorage } from './storage.ts';
 import { createApiHandler } from './apiHandler.ts';
 
@@ -19,6 +19,8 @@ const MIME_TYPES: Record<string, string> = {
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
   '.txt': 'text/plain; charset=utf-8',
+  '.md': 'text/markdown; charset=utf-8',
+  '.markdown': 'text/markdown; charset=utf-8',
 };
 
 const DIST_DIR = resolve(process.cwd(), 'dist');
@@ -44,12 +46,18 @@ async function serveStaticFile(
     return;
   }
 
+  if (pathname.includes('\0')) {
+    res.statusCode = 400;
+    res.end('Bad Request');
+    return;
+  }
+
   const requestedPath = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
   let filePath = resolve(DIST_DIR, requestedPath);
 
   // Prevent path traversal outside dist/
   const rel = relative(DIST_DIR, filePath);
-  if (rel.startsWith('..') || rel.includes('..')) {
+  if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
     res.statusCode = 403;
     res.end('Forbidden');
     return;
@@ -78,7 +86,10 @@ async function serveStaticFile(
     const ext = extname(filePath).toLowerCase();
     res.statusCode = 200;
     res.setHeader('Content-Type', MIME_TYPES[ext] ?? 'application/octet-stream');
-    if (filePath.includes(`${resolve(DIST_DIR, 'assets')}`)) {
+    res.setHeader('Content-Length', content.length);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    const assetsPrefix = `${resolve(DIST_DIR, 'assets')}${sep}`;
+    if (filePath.startsWith(assetsPrefix)) {
       res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     } else {
       res.setHeader('Cache-Control', 'no-cache');
@@ -134,6 +145,7 @@ async function main(): Promise<void> {
       res.writeHead(200, {
         'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-cache, no-transform',
+        'X-Content-Type-Options': 'nosniff',
         Connection: 'keep-alive',
       });
       res.write(': connected\n\n');
@@ -142,18 +154,25 @@ async function main(): Promise<void> {
       cancelShutdown();
 
       const keepAlive = setInterval(() => {
-        if (!res.writableEnded) {
+        if (!res.writableEnded && !res.destroyed) {
           res.write(': ping\n\n');
         }
       }, 25000);
+      keepAlive.unref();
 
-      req.on('close', () => {
+      let cleaned = false;
+      const cleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
         clearInterval(keepAlive);
         activeClients.delete(res);
         if (activeClients.size === 0) {
           scheduleShutdown(8000);
         }
-      });
+      };
+
+      req.on('close', cleanup);
+      res.on('close', cleanup);
       return;
     }
 

@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { flushSync } from 'react-dom';
 import {
   createArticle,
   deleteArticle,
@@ -18,9 +19,10 @@ import {
   extractTitleFromFilename,
   isSupportedTextFile,
   LibrarySheet,
+  MAX_IMPORT_FILE_BYTES,
 } from './components/LibrarySheet.tsx';
 import type { LibraryTab } from './components/LibrarySheet.tsx';
-import { TopBar } from './components/TopBar.tsx';
+import { getIsMac, TopBar } from './components/TopBar.tsx';
 import type { LayoutMode, VisibilityMode } from './components/TopBar.tsx';
 import type {
   Article,
@@ -123,9 +125,51 @@ function dragEventHasFiles(e: DragEvent): boolean {
   return Array.from(types).includes('Files');
 }
 
-interface PendingSave {
-  articleId: string;
-  patch: Record<string, string>;
+interface ViewTransitionLike {
+  finished: Promise<void>;
+}
+
+type DocumentWithViewTransition = Document & {
+  startViewTransition?: (updateCallback: () => void) => ViewTransitionLike;
+};
+
+function runModeTransition(update: () => void): void {
+  const doc = document as DocumentWithViewTransition;
+  const root = document.documentElement;
+  if (
+    typeof doc.startViewTransition !== 'function' ||
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+    root.dataset.vt !== undefined
+  ) {
+    update();
+    return;
+  }
+
+  let applied = false;
+  const runUpdate = () => {
+    if (applied) return;
+    applied = true;
+    flushSync(update);
+  };
+
+  root.dataset.vt = 'mode';
+  try {
+    const transition = doc.startViewTransition(runUpdate);
+    void transition.finished
+      .catch(() => {})
+      .finally(() => {
+        if (root.dataset.vt === 'mode') {
+          delete root.dataset.vt;
+        }
+      });
+  } catch {
+    if (root.dataset.vt === 'mode') {
+      delete root.dataset.vt;
+    }
+    if (!applied) {
+      update();
+    }
+  }
 }
 
 export function App() {
@@ -142,16 +186,59 @@ export function App() {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [noticeError, setNoticeError] = useState<string | null>(null);
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
 
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [libraryInitialTab, setLibraryInitialTab] =
     useState<LibraryTab>('list');
   const [isWindowDragging, setIsWindowDragging] = useState(false);
 
-  const pendingSaveRef = useRef<PendingSave | null>(null);
+  const pendingPatchesRef = useRef<Map<string, Record<string, string>>>(new Map());
+  const inFlightSavesRef = useRef<Map<string, Promise<void>>>(new Map());
+  const saveErrorsRef = useRef<Map<string, string>>(new Map());
+  const deletedIdsRef = useRef<Set<string>>(new Set());
+  const activeArticleIdRef = useRef<string | null>(null);
+  const libraryOpenRef = useRef(false);
   const saveTimerRef = useRef<number | null>(null);
+  const savedResetTimerRef = useRef<number | null>(null);
+  const articlesRef = useRef<ArticleSummary[]>([]);
   const loadSeqRef = useRef(0);
   const dragDepthRef = useRef(0);
+
+  useEffect(() => {
+    articlesRef.current = articles;
+  }, [articles]);
+
+  useEffect(() => {
+    activeArticleIdRef.current = article?.id ?? null;
+  }, [article?.id]);
+
+  useEffect(() => {
+    libraryOpenRef.current = libraryOpen;
+    if (!libraryOpen) {
+      setArticles((prev) => sortSummariesByUpdated(prev));
+    }
+  }, [libraryOpen]);
+
+  // Reflect active article title in browser tab / desktop window title bar
+  useEffect(() => {
+    document.title = article?.title
+      ? `${article.title} — Slow Reading`
+      : 'Slow Reading';
+  }, [article?.title]);
+
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+      }
+      if (savedResetTimerRef.current !== null) {
+        window.clearTimeout(savedResetTimerRef.current);
+      }
+    };
+  }, []);
 
   // Keep a lightweight SSE heartbeat in production so the desktop launcher
   // can shut down the local server cleanly after the app window closes.
@@ -185,6 +272,154 @@ export function App() {
     };
   }, [activeId]);
 
+  const syncSaveErrorUI = useCallback(() => {
+    const errors = saveErrorsRef.current;
+    if (errors.size === 0) {
+      setSaveError(null);
+      return;
+    }
+    const activeIdNow = activeArticleIdRef.current;
+    if (activeIdNow && errors.has(activeIdNow)) {
+      setSaveError(errors.get(activeIdNow) ?? '保存失败，点击重试');
+      return;
+    }
+    const firstErr = errors.values().next().value;
+    setSaveError(errors.size > 1 ? '部分文章保存失败，点击重试' : (firstErr ?? '保存失败，点击重试'));
+  }, []);
+
+  const runSave = useCallback(
+    async (articleId: string, options?: { keepalive?: boolean }): Promise<void> => {
+      if (deletedIdsRef.current.has(articleId)) {
+        pendingPatchesRef.current.delete(articleId);
+        saveErrorsRef.current.delete(articleId);
+        syncSaveErrorUI();
+        return;
+      }
+
+      const pending = pendingPatchesRef.current.get(articleId);
+      if (!pending || Object.keys(pending).length === 0) {
+        pendingPatchesRef.current.delete(articleId);
+        return;
+      }
+      pendingPatchesRef.current.delete(articleId);
+
+      if (!options?.keepalive) {
+        if (savedResetTimerRef.current !== null) {
+          window.clearTimeout(savedResetTimerRef.current);
+          savedResetTimerRef.current = null;
+        }
+        setSaveState('saving');
+      }
+
+      let failed = false;
+      try {
+        const res = await patchTranslations(articleId, pending, options);
+        if (deletedIdsRef.current.has(articleId)) {
+          saveErrorsRef.current.delete(articleId);
+          return;
+        }
+
+        saveErrorsRef.current.delete(articleId);
+        setArticles((prev) => {
+          const updated = prev.map((item) => {
+            if (item.id !== articleId) return item;
+            if (item.updatedAt.localeCompare(res.updatedAt) > 0) return item;
+            return {
+              ...item,
+              updatedAt: res.updatedAt,
+              translatedCount: res.translatedCount,
+            };
+          });
+          return libraryOpenRef.current ? updated : sortSummariesByUpdated(updated);
+        });
+
+        if (!options?.keepalive) {
+          const savedAt = new Date(res.updatedAt);
+          const hh = String(savedAt.getHours()).padStart(2, '0');
+          const mm = String(savedAt.getMinutes()).padStart(2, '0');
+          setLastSavedTime(`${hh}:${mm}`);
+        }
+      } catch {
+        failed = true;
+        if (!deletedIdsRef.current.has(articleId)) {
+          const newer = pendingPatchesRef.current.get(articleId);
+          pendingPatchesRef.current.set(articleId, {
+            ...pending,
+            ...(newer ?? {}),
+          });
+          saveErrorsRef.current.set(articleId, '保存失败，点击重试');
+        }
+      } finally {
+        if (document.visibilityState === 'visible' || !options?.keepalive) {
+          syncSaveErrorUI();
+        }
+      }
+
+      if (failed) return;
+
+      if (
+        !options?.keepalive &&
+        pendingPatchesRef.current.has(articleId) &&
+        !deletedIdsRef.current.has(articleId)
+      ) {
+        await runSave(articleId);
+      }
+    },
+    [syncSaveErrorUI],
+  );
+
+  const flushArticle = useCallback(
+    (articleId: string, options?: { keepalive?: boolean }): Promise<void> => {
+      if (deletedIdsRef.current.has(articleId)) {
+        pendingPatchesRef.current.delete(articleId);
+        saveErrorsRef.current.delete(articleId);
+        syncSaveErrorUI();
+        return Promise.resolve();
+      }
+
+      const existing = inFlightSavesRef.current.get(articleId);
+      if (existing) {
+        if (options?.keepalive && pendingPatchesRef.current.has(articleId)) {
+          return runSave(articleId, { keepalive: true });
+        }
+        return existing;
+      }
+
+      if (!pendingPatchesRef.current.has(articleId)) {
+        return Promise.resolve();
+      }
+
+      const promise = runSave(articleId, options).finally(() => {
+        if (inFlightSavesRef.current.get(articleId) === promise) {
+          inFlightSavesRef.current.delete(articleId);
+        }
+        const hasAnyPendingOrInFlight =
+          pendingPatchesRef.current.size > 0 || inFlightSavesRef.current.size > 0;
+        if (!options?.keepalive) {
+          if (saveErrorsRef.current.size > 0) {
+            setSaveState('idle');
+          } else if (!hasAnyPendingOrInFlight) {
+            setSaveState('saved');
+            if (savedResetTimerRef.current !== null) {
+              window.clearTimeout(savedResetTimerRef.current);
+            }
+            savedResetTimerRef.current = window.setTimeout(() => {
+              setSaveState('idle');
+              savedResetTimerRef.current = null;
+            }, 3200);
+          }
+        }
+        if (document.visibilityState === 'visible' || !options?.keepalive) {
+          syncSaveErrorUI();
+        }
+      });
+
+      inFlightSavesRef.current.set(articleId, promise);
+      return promise;
+    },
+    [runSave, syncSaveErrorUI],
+  );
+
   const flushPendingSave = useCallback(
     async (options?: { keepalive?: boolean }) => {
       if (saveTimerRef.current !== null) {
@@ -192,57 +427,51 @@ export function App() {
         saveTimerRef.current = null;
       }
 
-      const pending = pendingSaveRef.current;
-      if (!pending || Object.keys(pending.patch).length === 0) {
-        pendingSaveRef.current = null;
-        return;
-      }
-      pendingSaveRef.current = null;
+      const ids = new Set<string>([
+        ...pendingPatchesRef.current.keys(),
+        ...inFlightSavesRef.current.keys(),
+      ]);
+      if (ids.size === 0) return;
 
-      try {
-        const res = await patchTranslations(
-          pending.articleId,
-          pending.patch,
-          options,
-        );
-        setSaveError(null);
-        setArticles((prev) =>
-          sortSummariesByUpdated(
-            prev.map((item) =>
-              item.id === pending.articleId
-                ? {
-                    ...item,
-                    updatedAt: res.updatedAt,
-                    translatedCount: res.translatedCount,
-                  }
-                : item,
-            ),
-          ),
-        );
-      } catch {
-        if (!options?.keepalive) {
-          // Preserve unsaved entries that haven't been superseded by newer edits
-          const currentPending = pendingSaveRef.current as PendingSave | null;
-          if (currentPending && currentPending.articleId === pending.articleId) {
-            pendingSaveRef.current = {
-              articleId: pending.articleId,
-              patch: { ...pending.patch, ...currentPending.patch },
-            };
-          } else if (!currentPending) {
-            pendingSaveRef.current = pending;
-          }
-          setSaveError('保存失败，请检查本地服务');
-        }
-      }
+      await Promise.allSettled(
+        Array.from(ids, (id) => flushArticle(id, options)),
+      );
     },
-    [],
+    [flushArticle],
   );
 
-  // Flush pending translations on tab hide or page unload
+  // Global Ctrl/Cmd + K shortcut to toggle Library sheet
+  useEffect(() => {
+    const handleShortcut = (e: KeyboardEvent) => {
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        !e.shiftKey &&
+        !e.altKey &&
+        e.key.toLowerCase() === 'k'
+      ) {
+        if (e.repeat || e.isComposing || e.keyCode === 229) return;
+        e.preventDefault();
+        setLibraryInitialTab('list');
+        setLibraryOpen((prev) => {
+          const next = !prev;
+          if (next) {
+            void flushPendingSave();
+          }
+          return next;
+        });
+      }
+    };
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
+  }, [flushPendingSave]);
+
+  // Flush pending translations on tab hide, page unload, or reconnect
   useEffect(() => {
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
         void flushPendingSave({ keepalive: true });
+      } else {
+        syncSaveErrorUI();
       }
     };
 
@@ -250,13 +479,21 @@ export function App() {
       void flushPendingSave({ keepalive: true });
     };
 
+    const handleOnline = () => {
+      if (pendingPatchesRef.current.size > 0) {
+        void flushPendingSave();
+      }
+    };
+
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('online', handleOnline);
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('online', handleOnline);
     };
-  }, [flushPendingSave]);
+  }, [flushPendingSave, syncSaveErrorUI]);
 
   const loadArticleById = useCallback(async (id: string) => {
     const seq = ++loadSeqRef.current;
@@ -265,111 +502,124 @@ export function App() {
     try {
       const fetched = await getArticle(id);
       if (seq !== loadSeqRef.current) return;
+      activeArticleIdRef.current = fetched.id;
       setArticle(fetched);
       setTranslations(fetched.translations);
       setActiveId(null);
-      setSaveError(null);
+      syncSaveErrorUI();
       writeStoredLastArticleId(fetched.id);
     } catch (err) {
       if (seq !== loadSeqRef.current) return;
       setLoadError(err instanceof Error ? err.message : '无法加载文章');
     }
+  }, [syncSaveErrorUI]);
+
+  const bootstrap = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const list = await listArticles();
+      if (seq !== loadSeqRef.current) return;
+
+      setArticles(list);
+      if (list.length === 0) {
+        activeArticleIdRef.current = null;
+        setArticle(null);
+        setTranslations({});
+        writeStoredLastArticleId(null);
+        return;
+      }
+
+      const storedId = readStoredLastArticleId();
+      const initialId =
+        storedId && list.some((item) => item.id === storedId)
+          ? storedId
+          : list[0].id;
+
+      const fetched = await getArticle(initialId);
+      if (seq !== loadSeqRef.current) return;
+
+      activeArticleIdRef.current = fetched.id;
+      setArticle(fetched);
+      setTranslations(fetched.translations);
+      writeStoredLastArticleId(fetched.id);
+    } catch (err) {
+      if (seq !== loadSeqRef.current) return;
+      setLoadError(err instanceof Error ? err.message : '无法连接本地文章服务');
+    } finally {
+      if (seq === loadSeqRef.current) {
+        setIsLoading(false);
+      }
+    }
   }, []);
 
   // Initial load on mount
   useEffect(() => {
-    let cancelled = false;
-
-    async function bootstrap() {
-      setIsLoading(true);
-      setLoadError(null);
-      try {
-        const list = await listArticles();
-        if (cancelled) return;
-
-        setArticles(list);
-        if (list.length === 0) {
-          setArticle(null);
-          setTranslations({});
-          writeStoredLastArticleId(null);
-          return;
-        }
-
-        const storedId = readStoredLastArticleId();
-        const initialId =
-          storedId && list.some((item) => item.id === storedId)
-            ? storedId
-            : list[0].id;
-
-        const fetched = await getArticle(initialId);
-        if (cancelled) return;
-
-        setArticle(fetched);
-        setTranslations(fetched.translations);
-        writeStoredLastArticleId(fetched.id);
-      } catch (err) {
-        if (cancelled) return;
-        setLoadError(err instanceof Error ? err.message : '无法连接本地文章服务');
-      } finally {
-        if (!cancelled) {
-          setIsLoading(false);
-        }
-      }
-    }
-
     void bootstrap();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  }, [bootstrap]);
 
   const handleLayoutChange = useCallback(
     (nextLayout: LayoutMode) => {
-      setLayout(nextLayout);
-      if (nextLayout === 'magazine' && visibility === 'bilingual') {
-        setVisibility('auto-hide');
-      }
+      const shouldSwitchVisibility =
+        nextLayout === 'magazine' && visibility === 'bilingual';
+      if (nextLayout === layout && !shouldSwitchVisibility) return;
+
+      runModeTransition(() => {
+        setLayout(nextLayout);
+        if (shouldSwitchVisibility) {
+          setVisibility('auto-hide');
+        }
+      });
     },
-    [visibility],
+    [layout, visibility],
   );
 
-  const handleVisibilityChange = useCallback((nextVisibility: VisibilityMode) => {
-    setVisibility(nextVisibility);
-  }, []);
+  const handleVisibilityChange = useCallback(
+    (nextVisibility: VisibilityMode) => {
+      const shouldSwitchLayout =
+        nextVisibility === 'bilingual' && layout === 'magazine';
+      if (nextVisibility === visibility && !shouldSwitchLayout) return;
+      runModeTransition(() => {
+        setVisibility(nextVisibility);
+        if (shouldSwitchLayout) {
+          setLayout('editorial');
+        }
+      });
+    },
+    [layout, visibility],
+  );
 
   const handleActiveIdChange = useCallback(
     (nextId: string | null) => {
-      if (nextId !== activeId && pendingSaveRef.current) {
-        void flushPendingSave();
+      if (
+        nextId !== activeId &&
+        article &&
+        pendingPatchesRef.current.has(article.id) &&
+        !saveErrorsRef.current.has(article.id)
+      ) {
+        if (saveTimerRef.current !== null) {
+          window.clearTimeout(saveTimerRef.current);
+          saveTimerRef.current = null;
+        }
+        void flushArticle(article.id);
       }
       setActiveId(nextId);
     },
-    [activeId, flushPendingSave],
+    [activeId, article, flushArticle],
   );
 
   const handleTranslationChange = useCallback(
     (sentenceId: string, value: string) => {
       if (!article) return;
 
-      setTranslations((prev) => {
-        const next = { ...prev, [sentenceId]: value };
-        const { translatedCount } = countStats(article.paragraphs, next);
-        setArticles((prevArticles) =>
-          prevArticles.map((item) =>
-            item.id === article.id ? { ...item, translatedCount } : item,
-          ),
-        );
-        return next;
-      });
+      setTranslations((prev) => ({ ...prev, [sentenceId]: value }));
 
-      const currentPending = pendingSaveRef.current;
-      if (currentPending && currentPending.articleId === article.id) {
-        currentPending.patch[sentenceId] = value;
+      const existing = pendingPatchesRef.current.get(article.id);
+      if (existing) {
+        existing[sentenceId] = value;
       } else {
-        pendingSaveRef.current = {
-          articleId: article.id,
-          patch: { [sentenceId]: value },
-        };
+        pendingPatchesRef.current.set(article.id, { [sentenceId]: value });
       }
 
       if (saveTimerRef.current !== null) {
@@ -394,7 +644,9 @@ export function App() {
   const handleCreateArticle = useCallback(
     async (payload: CreateArticleRequest) => {
       await flushPendingSave();
+      const seq = ++loadSeqRef.current;
       const created = await createArticle(payload);
+      if (seq !== loadSeqRef.current) return;
       const summary = articleToSummary(created);
 
       setArticles((prev) =>
@@ -403,29 +655,44 @@ export function App() {
           ...prev.filter((item) => item.id !== summary.id),
         ]),
       );
+      activeArticleIdRef.current = created.id;
       setArticle(created);
       setTranslations(created.translations);
       setActiveId(null);
       setLoadError(null);
-      setSaveError(null);
+      setNoticeError(null);
+      syncSaveErrorUI();
       writeStoredLastArticleId(created.id);
     },
-    [flushPendingSave],
+    [flushPendingSave, syncSaveErrorUI],
   );
 
   const handleDeleteArticle = useCallback(
     async (id: string) => {
-      if (pendingSaveRef.current?.articleId === id) {
-        if (saveTimerRef.current !== null) {
-          window.clearTimeout(saveTimerRef.current);
-          saveTimerRef.current = null;
+      const pendingBackup = pendingPatchesRef.current.get(id);
+      const errorBackup = saveErrorsRef.current.get(id);
+      deletedIdsRef.current.add(id);
+      pendingPatchesRef.current.delete(id);
+      saveErrorsRef.current.delete(id);
+      syncSaveErrorUI();
+
+      try {
+        await deleteArticle(id);
+      } catch (err) {
+        deletedIdsRef.current.delete(id);
+        if (pendingBackup) {
+          const current = pendingPatchesRef.current.get(id);
+          pendingPatchesRef.current.set(id, { ...pendingBackup, ...(current ?? {}) });
         }
-        pendingSaveRef.current = null;
+        if (errorBackup) {
+          saveErrorsRef.current.set(id, errorBackup);
+        }
+        syncSaveErrorUI();
+        throw err;
       }
 
-      await deleteArticle(id);
-
-      const remaining = articles.filter((item) => item.id !== id);
+      const remaining = articlesRef.current.filter((item) => item.id !== id);
+      articlesRef.current = remaining;
       setArticles(remaining);
 
       if (article?.id === id) {
@@ -434,13 +701,14 @@ export function App() {
         if (nextId) {
           await loadArticleById(nextId);
         } else {
+          activeArticleIdRef.current = null;
           setArticle(null);
           setTranslations({});
           writeStoredLastArticleId(null);
         }
       }
     },
-    [articles, article?.id, loadArticleById],
+    [article?.id, loadArticleById, syncSaveErrorUI],
   );
 
   // Global drag-and-drop for .txt / .md files anywhere on the window
@@ -452,6 +720,11 @@ export function App() {
   }, [libraryOpen]);
 
   useEffect(() => {
+    const resetDrag = () => {
+      dragDepthRef.current = 0;
+      setIsWindowDragging(false);
+    };
+
     const handleDragEnter = (e: DragEvent) => {
       if (libraryOpen || !dragEventHasFiles(e)) return;
       e.preventDefault();
@@ -467,7 +740,11 @@ export function App() {
       }
     };
 
-    const handleDragLeave = () => {
+    const handleDragLeave = (e: DragEvent) => {
+      if (e.relatedTarget === null) {
+        resetDrag();
+        return;
+      }
       if (dragDepthRef.current <= 0) return;
       dragDepthRef.current -= 1;
       if (dragDepthRef.current === 0) {
@@ -475,30 +752,30 @@ export function App() {
       }
     };
 
-    const handleDragEnd = () => {
-      dragDepthRef.current = 0;
-      setIsWindowDragging(false);
-    };
-
     const handleDrop = (e: DragEvent) => {
       if (!dragEventHasFiles(e)) return;
       e.preventDefault();
-      dragDepthRef.current = 0;
-      setIsWindowDragging(false);
+      resetDrag();
+      if (libraryOpen) return;
 
       const file = e.dataTransfer?.files?.[0];
       if (!file) return;
 
       if (!isSupportedTextFile(file)) {
-        setSaveError('仅支持拖入 .txt 或 .md 文件');
+        setNoticeError('仅支持拖入 .txt、.md 或 .markdown 文件');
+        return;
+      }
+      if (file.size > MAX_IMPORT_FILE_BYTES) {
+        setNoticeError('拖入的文件过大，请控制在 5 MB 以内');
         return;
       }
 
+      setNoticeError(null);
       void (async () => {
         try {
           const content = await file.text();
           if (!content.trim()) {
-            setSaveError('拖入的文件内容为空');
+            setNoticeError('拖入的文件内容为空');
             return;
           }
           const title = extractTitleFromFilename(file.name);
@@ -508,7 +785,7 @@ export function App() {
           });
           setLibraryOpen(false);
         } catch (err) {
-          setSaveError(err instanceof Error ? err.message : '导入文件失败');
+          setNoticeError(err instanceof Error ? err.message : '导入文件失败');
         }
       })();
     };
@@ -516,14 +793,16 @@ export function App() {
     window.addEventListener('dragenter', handleDragEnter);
     window.addEventListener('dragover', handleDragOver);
     window.addEventListener('dragleave', handleDragLeave);
-    window.addEventListener('dragend', handleDragEnd);
+    window.addEventListener('dragend', resetDrag);
+    window.addEventListener('blur', resetDrag);
     window.addEventListener('drop', handleDrop);
 
     return () => {
       window.removeEventListener('dragenter', handleDragEnter);
       window.removeEventListener('dragover', handleDragOver);
       window.removeEventListener('dragleave', handleDragLeave);
-      window.removeEventListener('dragend', handleDragEnd);
+      window.removeEventListener('dragend', resetDrag);
+      window.removeEventListener('blur', resetDrag);
       window.removeEventListener('drop', handleDrop);
     };
   }, [libraryOpen, handleCreateArticle]);
@@ -533,10 +812,54 @@ export function App() {
     return countStats(article.paragraphs, translations);
   }, [article, translations]);
 
-  const openLibrary = useCallback((initialTab: LibraryTab = 'list') => {
-    setLibraryInitialTab(initialTab);
-    setLibraryOpen(true);
-  }, []);
+  const libraryArticles = useMemo(() => {
+    if (!article) return articles;
+    return articles.map((item) =>
+      item.id === article.id ? { ...item, translatedCount } : item,
+    );
+  }, [articles, article, translatedCount]);
+
+  const isArticleComplete = sentenceCount > 0 && translatedCount >= sentenceCount;
+  const shortcutLabel = getIsMac() ? '⌘K' : 'Ctrl+K';
+
+  const openLibrary = useCallback(
+    (initialTab: LibraryTab = 'list') => {
+      void flushPendingSave();
+      setLibraryInitialTab(initialTab);
+      setLibraryOpen(true);
+    },
+    [flushPendingSave],
+  );
+
+  const renderInlineStatusAlert = () => {
+    if (!noticeError && !saveError) return null;
+    if (noticeError) {
+      return (
+        <p className="import-error" role="alert">
+          {noticeError}{' '}
+          <button
+            type="button"
+            className="sync-status is-error sync-retry-btn"
+            onClick={() => setNoticeError(null)}
+          >
+            关闭
+          </button>
+        </p>
+      );
+    }
+    return (
+      <p className="import-error" role="alert">
+        <button
+          type="button"
+          className="sync-status is-error sync-retry-btn"
+          disabled={saveState === 'saving'}
+          onClick={() => void flushPendingSave()}
+        >
+          {saveState === 'saving' ? '正在重试…' : saveError}
+        </button>
+      </p>
+    );
+  };
 
   return (
     <>
@@ -552,45 +875,96 @@ export function App() {
 
       <main className="sheet">
         {isLoading ? (
-          <div className="sheet-state">正在展开纸面…</div>
+          <div className="sheet-state" role="status" aria-live="polite">
+            正在展开纸面…
+          </div>
         ) : loadError ? (
           <div className="sheet-state" role="alert">
             <h1 className="sheet-state-title">无法加载文章</h1>
             <p className="sheet-state-desc">{loadError}</p>
-            <button
-              type="button"
-              className="pill-primary"
-              onClick={() => openLibrary('list')}
-            >
-              打开文章库
-            </button>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="pill-primary"
+                onClick={() => void bootstrap()}
+              >
+                重试
+              </button>
+              <button
+                type="button"
+                className="quiet-link-btn"
+                onClick={() => openLibrary('list')}
+              >
+                打开文章库
+              </button>
+            </div>
+            {renderInlineStatusAlert()}
           </div>
         ) : article ? (
           <>
-            <div className="article-header">
-              <h1 className="article-title">{article.title}</h1>
+            <div className="article-stage" key={article.id}>
+              <div className="article-header">
+                <h1 className="article-title" lang="en">{article.title}</h1>
+              </div>
+
+              <ArticleReader
+                articleId={article.id}
+                paragraphs={article.paragraphs}
+                translations={translations}
+                layout={layout}
+                visibility={visibility}
+                activeId={activeId}
+                isDialogOpen={libraryOpen}
+                onActiveIdChange={handleActiveIdChange}
+                onTranslationChange={handleTranslationChange}
+              />
             </div>
 
-            <ArticleReader
-              articleId={article.id}
-              paragraphs={article.paragraphs}
-              translations={translations}
-              layout={layout}
-              visibility={visibility}
-              activeId={activeId}
-              isDialogOpen={libraryOpen}
-              onActiveIdChange={handleActiveIdChange}
-              onTranslationChange={handleTranslationChange}
-            />
-
             <footer className="sheet-footer">
-              <span>Tab / Enter 切句 · Esc 收起</span>
-              {saveError ? (
-                <span className="sync-status is-error" role="alert">
-                  {saveError}
-                </span>
+              <span className={isArticleComplete ? 'completion-note' : undefined}>
+                {isArticleComplete
+                  ? `全文已译完 · ${sentenceCount} 句`
+                  : `Tab / Enter 切句 · Esc 收起 · ${shortcutLabel} 文章库`}
+              </span>
+              {noticeError ? (
+                <>
+                  <span className="visually-hidden" role="alert">
+                    {noticeError}
+                  </span>
+                  <button
+                    type="button"
+                    className="sync-status is-error sync-retry-btn"
+                    title="点击关闭"
+                    onClick={() => setNoticeError(null)}
+                  >
+                    {noticeError}
+                  </button>
+                </>
+              ) : saveError ? (
+                <>
+                  <span className="visually-hidden" role="alert">
+                    {saveError}
+                  </span>
+                  <button
+                    type="button"
+                    className="sync-status is-error sync-retry-btn"
+                    disabled={saveState === 'saving'}
+                    onClick={() => void flushPendingSave()}
+                  >
+                    {saveState === 'saving' ? '正在重试…' : saveError}
+                  </button>
+                </>
               ) : (
-                <span className="sync-status">本地自动保存</span>
+                <span
+                  className={`sync-status${saveState === 'saved' ? ' is-saved' : ''}`}
+                  aria-live="polite"
+                >
+                  {saveState === 'saving'
+                    ? '正在保存…'
+                    : saveState === 'saved' && lastSavedTime
+                      ? `已保存 ${lastSavedTime}`
+                      : '本地自动保存'}
+                </span>
               )}
             </footer>
           </>
@@ -607,6 +981,7 @@ export function App() {
             >
               导入英文文章
             </button>
+            {renderInlineStatusAlert()}
           </div>
         )}
       </main>
@@ -614,7 +989,7 @@ export function App() {
       <LibrarySheet
         open={libraryOpen}
         initialTab={libraryInitialTab}
-        articles={articles}
+        articles={libraryArticles}
         activeArticleId={article?.id ?? null}
         onClose={() => setLibraryOpen(false)}
         onSelectArticle={(id) => void handleSelectArticle(id)}
@@ -626,7 +1001,7 @@ export function App() {
         <div className="drop-veil" aria-hidden="true">
           <div className="drop-veil-card">
             <p className="drop-veil-title">松开导入英文文章</p>
-            <p className="drop-veil-hint">支持 .txt 与 .md 文件，自动分段分句</p>
+            <p className="drop-veil-hint">支持 .txt、.md 与 .markdown 文件，自动分段分句</p>
           </div>
         </div>
       ) : null}

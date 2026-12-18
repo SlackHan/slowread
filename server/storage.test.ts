@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -133,5 +133,75 @@ describe('ArticleStorage', () => {
       );
       await expect(storage.deleteArticle(badId)).rejects.toThrow(StorageError);
     }
+  });
+
+  it('skips corrupt or malformed JSON files when listing articles', async () => {
+    await storage.init();
+    const articlesDir = join(tempDir, 'articles');
+    await writeFile(join(articlesDir, 'corrupt-one.json'), '{not valid json', 'utf-8');
+    await writeFile(join(articlesDir, 'bad-shape.json'), '{"id":"bad-shape"}', 'utf-8');
+
+    const list = await storage.listArticles();
+    expect(list.map((item) => item.id)).toEqual([SAMPLE_ARTICLE_ID]);
+  });
+
+  it('throws StorageError(500) on corrupt JSON in getArticle and patchTranslations', async () => {
+    await storage.init();
+    const articlesDir = join(tempDir, 'articles');
+    await writeFile(join(articlesDir, 'corrupt-one.json'), '{not valid json', 'utf-8');
+    await writeFile(
+      join(articlesDir, 'missing-dates.json'),
+      JSON.stringify({ id: 'missing-dates', title: 'Oops', paragraphs: [] }),
+      'utf-8',
+    );
+
+    await expect(storage.getArticle('corrupt-one')).rejects.toMatchObject({
+      name: 'StorageError',
+      statusCode: 500,
+    });
+    await expect(
+      storage.patchTranslations('corrupt-one', { 'p0-s0': '你好' }),
+    ).rejects.toMatchObject({
+      name: 'StorageError',
+      statusCode: 500,
+    });
+    // Listing skips records missing required timestamps instead of crashing on sort
+    const list = await storage.listArticles();
+    expect(list.map((item) => item.id)).toEqual([SAMPLE_ARTICLE_ID]);
+  });
+
+  it('serializes concurrent PATCH and DELETE operations without resurrecting deleted articles', async () => {
+    await storage.init();
+
+    const [patchResult, deleteResult] = await Promise.all([
+      storage.patchTranslations(SAMPLE_ARTICLE_ID, { 'p0-s0': '第一句。' }),
+      storage.deleteArticle(SAMPLE_ARTICLE_ID),
+    ]);
+
+    expect(deleteResult).toBe(true);
+    expect(patchResult).not.toBeNull();
+    expect(await storage.getArticle(SAMPLE_ARTICLE_ID)).toBeNull();
+  });
+
+  it('rejects non-string inputs and prototype keys with StorageError(400)', async () => {
+    await storage.init();
+
+    await expect(
+      storage.createArticle({ title: 123 as unknown as string, content: 'Hello.' }),
+    ).rejects.toMatchObject({ name: 'StorageError', statusCode: 400 });
+    await expect(
+      storage.createArticle({ content: 456 as unknown as string }),
+    ).rejects.toMatchObject({ name: 'StorageError', statusCode: 400 });
+    await expect(
+      storage.patchTranslations(SAMPLE_ARTICLE_ID, 'bad' as unknown as Record<string, string>),
+    ).rejects.toMatchObject({ name: 'StorageError', statusCode: 400 });
+    await expect(
+      storage.patchTranslations(SAMPLE_ARTICLE_ID, {
+        'p0-s0': 42 as unknown as string,
+      }),
+    ).rejects.toMatchObject({ name: 'StorageError', statusCode: 400 });
+    await expect(
+      storage.patchTranslations(SAMPLE_ARTICLE_ID, JSON.parse('{"__proto__":"x"}')),
+    ).rejects.toMatchObject({ name: 'StorageError', statusCode: 400 });
   });
 });

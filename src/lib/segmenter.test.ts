@@ -112,6 +112,38 @@ describe('segmentParagraph', () => {
       ]);
     },
   );
+
+  it.each([false, true])(
+    'handles ellipses, smart quotes, URLs, and email addresses (forceFallback=%s)',
+    (forceFallback) => {
+      const text =
+        'He paused... and smiled. ' +
+        'She waited… then answered. ' +
+        '“Really?” he asked. ' +
+        'Visit HTTPS://example.com/v1.2 or (www.example.org). ' +
+        'Email alice.smith@example.com. ' +
+        'Done!';
+      expect(segmentParagraph(text, { forceFallback })).toEqual([
+        'He paused... and smiled.',
+        'She waited… then answered.',
+        '“Really?” he asked.',
+        'Visit HTTPS://example.com/v1.2 or (www.example.org).',
+        'Email alice.smith@example.com.',
+        'Done!',
+      ]);
+    },
+  );
+
+  it.each([false, true])(
+    'preserves blockquotes conservatively without breaking prose (forceFallback=%s)',
+    (forceFallback) => {
+      const text = '> "Slow reading stays with you." Next thought.';
+      expect(segmentParagraph(text, { forceFallback })).toEqual([
+        '> "Slow reading stays with you."',
+        'Next thought.',
+      ]);
+    },
+  );
 });
 
 describe('segmentArticleText', () => {
@@ -196,6 +228,93 @@ describe('segmentArticleText', () => {
         'Still, if we outsource all our patience to algorithms and one-click translators, we risk losing the exact muscle that lets us think clearly across languages.',
         'Sometimes the most productive thing you can do with a difficult text is simply sit with one sentence at a time, resist the urge to rush, and build its meaning from the ground up.',
       ],
+    ]);
+  });
+
+  it('strips YAML frontmatter, markdown heading hashes, and thematic breaks on import', () => {
+    const md = [
+      '---',
+      'title: Ignored Frontmatter',
+      'date: 2026-12-19',
+      '---',
+      '',
+      '# Reading With Care',
+      '',
+      'First sentence here. Second sentence follows.',
+      '',
+      '---',
+      '',
+      '## Part Two',
+      '',
+      'Another quiet thought.',
+      '',
+      '***',
+    ].join('\n');
+
+    const result = segmentArticleText(md);
+    expect(result.title).toBe('Reading With Care');
+    expect(result.paragraphs).toEqual([
+      ['First sentence here.', 'Second sentence follows.'],
+      ['Part Two'],
+      ['Another quiet thought.'],
+    ]);
+  });
+
+  it('handles CRLF frontmatter with BOM, blank lines, and "---" inside YAML values', () => {
+    const md = [
+      '\uFEFF---',
+      'title: Part 1 --- A Study',
+      '',
+      'summary: |',
+      '  line one',
+      '  ---',
+      '  line two',
+      'tags:',
+      '  - reading',
+      '...',
+      '',
+      '# True Title',
+      '',
+      '---',
+      '',
+      'Opening sentence.',
+    ].join('\r\n');
+
+    const result = segmentArticleText(md);
+    expect(result.title).toBe('True Title');
+    expect(result.paragraphs).toEqual([['Opening sentence.']]);
+  });
+
+  it('does not eat body prose when a non-frontmatter article starts with "---"', () => {
+    const md = [
+      '---',
+      '',
+      'First paragraph: remember this carefully.',
+      '',
+      '---',
+      '',
+      'Second paragraph.',
+    ].join('\n');
+
+    const result = segmentArticleText(md);
+    expect(result.title).toBe('Untitled');
+    expect(result.paragraphs).toEqual([
+      ['First paragraph: remember this carefully.'],
+      ['Second paragraph.'],
+    ]);
+  });
+
+  it('preserves a single-block markdown heading and follows CommonMark thematic break rules', () => {
+    const headingOnly = segmentArticleText('# Standalone Heading');
+    expect(headingOnly.title).toBe('Untitled');
+    expect(headingOnly.paragraphs).toEqual([['Standalone Heading']]);
+
+    const mixedRule = segmentArticleText('Intro\n\n- - -\n\nMiddle.\n\n-*_\n\nEnd.');
+    expect(mixedRule.title).toBe('Intro');
+    expect(mixedRule.paragraphs).toEqual([
+      ['Middle.'],
+      ['-*_'],
+      ['End.'],
     ]);
   });
 });

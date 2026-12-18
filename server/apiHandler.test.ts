@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -106,5 +106,97 @@ describe('API Handler', () => {
   it('rejects invalid IDs with 400', async () => {
     const res = await fetch(`${baseUrl}/api/articles/..%2Fsecret`);
     expect(res.status).toBe(400);
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+  });
+
+  it('handles malformed JSON, non-object bodies, invalid types, and malformed percent-encoding with 400', async () => {
+    const badJsonRes = await fetch(`${baseUrl}/api/articles`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{bad json',
+    });
+    expect(badJsonRes.status).toBe(400);
+
+    const nullBodyRes = await fetch(`${baseUrl}/api/articles`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: 'null',
+    });
+    expect(nullBodyRes.status).toBe(400);
+
+    const arrayPatchRes = await fetch(`${baseUrl}/api/articles/${SAMPLE_ARTICLE_ID}/translations`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: '[]',
+    });
+    expect(arrayPatchRes.status).toBe(400);
+
+    const badTitleRes = await fetch(`${baseUrl}/api/articles`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 123, content: 'Hello world.' }),
+    });
+    expect(badTitleRes.status).toBe(400);
+
+    const badContentRes = await fetch(`${baseUrl}/api/articles`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: ['not', 'a', 'string'] }),
+    });
+    expect(badContentRes.status).toBe(400);
+
+    const badPatchValueRes = await fetch(`${baseUrl}/api/articles/${SAMPLE_ARTICLE_ID}/translations`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ translations: { 'p0-s0': 99 } }),
+    });
+    expect(badPatchValueRes.status).toBe(400);
+
+    const badEncodingRes = await fetch(`${baseUrl}/api/articles/%E0%A4%A`);
+    expect(badEncodingRes.status).toBe(400);
+  });
+
+  it('clears translations when patched with empty or whitespace strings and returns 404/405/413/500 cleanly', async () => {
+    // Save then clear translation
+    const addRes = await fetch(`${baseUrl}/api/articles/${SAMPLE_ARTICLE_ID}/translations`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ translations: { 'p0-s0': '测试译文' } }),
+    });
+    expect(addRes.status).toBe(200);
+    expect(((await addRes.json()) as { translatedCount: number }).translatedCount).toBe(1);
+
+    const clearRes = await fetch(`${baseUrl}/api/articles/${SAMPLE_ARTICLE_ID}/translations`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ translations: { 'p0-s0': '   ' } }),
+    });
+    expect(clearRes.status).toBe(200);
+    expect(((await clearRes.json()) as { translatedCount: number }).translatedCount).toBe(0);
+
+    // 404 for missing article
+    const missingRes = await fetch(`${baseUrl}/api/articles/does-not-exist`);
+    expect(missingRes.status).toBe(404);
+
+    // 405 for unsupported method
+    const methodRes = await fetch(`${baseUrl}/api/articles/${SAMPLE_ARTICLE_ID}`, {
+      method: 'POST',
+    });
+    expect(methodRes.status).toBe(405);
+
+    // 413 for oversized body (> 5 MiB)
+    const oversized = JSON.stringify({ content: 'a'.repeat(5 * 1024 * 1024 + 1024) });
+    const tooLargeRes = await fetch(`${baseUrl}/api/articles`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: oversized,
+    });
+    expect(tooLargeRes.status).toBe(413);
+
+    // 500 clean JSON error for corrupt article file
+    await writeFile(join(tempDir, 'articles', 'broken-file.json'), '{oops', 'utf-8');
+    const corruptRes = await fetch(`${baseUrl}/api/articles/broken-file`);
+    expect(corruptRes.status).toBe(500);
+    expect(await corruptRes.json()).toEqual({ error: 'Article data file is corrupt' });
   });
 });

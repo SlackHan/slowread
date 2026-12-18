@@ -10,23 +10,36 @@ Every future UI decision must pass this filter before a single pixel is added:
 - **Subtract before adding**: Prefer progressive disclosure (native `<dialog>`, hover-revealed secondary actions, auto-dimmed chrome during focus) over permanent toolbars. Never stack nested boxes ("box-in-box") or decorative cards.
 - **Calm, quiet feedback**: Communicate state through subtle surface lift, depth-of-field opacity, and hairline cues—never flashing toasts, bright borders, or loud status banners unless an actual error needs attention.
 
-## 1. Color Tokens (Warm Paper, Light & Dark)
+## 1. Color Tokens (Warm Paper Light & Warm Twilight Dark)
 
-Colors use `light-dark()` paired with `@media (prefers-color-scheme: dark)` fallbacks and `<meta name="color-scheme">` reflection on `:root`. Never transition `body` background-color across theme switches (prevents mismatched dark-text-on-dark-bg flashes).
+Colors use `light-dark()` paired with `@media (prefers-color-scheme: dark)` fallbacks and `<meta name="color-scheme">` reflection on `:root`. Non-color theme tokens (`--canvas-glow`, `--grain-opacity`, `--pill-shadow`, `--elevation-lift`) switch via `@media (prefers-color-scheme: dark)` and `:root:has(> head > meta[name="color-scheme"])`. Never transition `body` background-color across theme switches (prevents mismatched dark-text-on-dark-bg flashes).
 
-| Role | Light | Dark | Notes |
+Dark Mode uses a glare-free **Warm Twilight** charcoal & stone-parchment palette (primary contrast reduced from `15.20:1` to `9.71:1` on canvas and `8.75:1` on lifted cards to eliminate halation while maintaining AAA readability).
+
+| Role | Light | Dark | Contrast (Light / Dark) |
 | --- | --- | --- | --- |
-| Page Canvas (`--bg`) | `#F7F5F0` | `#141311` | Warm rag paper / deep charcoal |
-| Lifted Paper (`--card-lift`) | `#FFFEFB` | `#211F1C` | Sunlit ivory (warm-matched, never cold `#FFF`) |
-| Hover Pre-Lift (`--card-hover`) | `rgba(255,254,251,0.58)` | `rgba(255,252,245,0.035)` | Whisper-soft sheen before click |
-| Segmented Trough (`--pill-trough`) | `#ECE9E1` | `#1F1E1B` | Recessed pill track (darker than active pill in dark mode) |
-| Active Pill (`--pill-active`) | `#FFFEFB` | `#302E29` | Tactile elevated pill |
-| Primary Ink (`--ink`) | `#1D1B18` | `#ECE8E0` | Warm espresso charcoal / soft parchment |
-| Muted Ink (`--ink-muted`) | `#646057` | `#9D978C` | Resting Chinese translations & secondary labels |
-| Subtle Ink (`--ink-subtle`) | `#908A7F` | `#726D64` | Footer hints & quiet metadata |
-| Accent (`--accent`) | `#3D5C4B` | `#95BDA6` | Quiet sage (caret, progress hairline, primary CTA) |
-| Inline Select (`--inline-select`) | `rgba(61,92,75,0.105)` | `rgba(149,189,166,0.15)` | Continuous-paragraph active sentence wash |
-| Translated Cue (`--translated-line`) | `rgba(61,92,75,0.28)` | `rgba(149,189,166,0.34)` | Subtle underline when translations are hidden |
+| Page Canvas (`--bg`) | `#F7F5F0` | `#1D1B18` | Warm rag paper / calm warm charcoal |
+| Lifted Paper (`--card-lift`) | `#FFFEFB` | `#262420` | Sunlit ivory / gentle warm lift (never cold `#FFF`) |
+| Hover Pre-Lift (`--card-hover`) | `rgba(255,254,251,0.58)` | `rgba(255,250,240,0.032)` | Whisper-soft sheen before click |
+| Segmented Trough (`--pill-trough`) | `#ECE9E1` | `#171613` | Recessed pill track (darker than canvas in dark mode) |
+| Active Pill (`--pill-active`) | `#FFFEFB` | `#302D28` | Tactile sliding thumb surface |
+| Translucent Dock (`--dock`) | `rgba(247,245,240,0.82)` | `rgba(29,27,24,0.78)` | Frosted topbar canvas |
+| Primary Ink (`--ink`) | `#1D1B18` | `#C9C2B5` | bg `15.77 / 9.71:1`, card `17.04 / 8.75:1` |
+| Muted Ink (`--ink-muted`) | `#646057` | `#9A9387` | bg `5.75 / 5.64:1`, card `6.21 / 5.09:1` |
+| Subtle Ink (`--ink-subtle`) | `#736E64` | `#8C857A` | bg `4.65 / 4.71:1`, card `5.03 / 4.24:1` |
+| Accent (`--accent`) | `#3D5C4B` | `#84A994` | bg `6.81 / 6.61:1`, card `7.36 / 5.96:1` |
+| Accent Ink (`--accent-ink`) | `#FFFEFB` | `#1A1916` | on accent `7.36 / 6.77:1` |
+| Danger (`--danger`) | `#9E3A2F` | `#D7867B` | bg `6.22 / 6.21:1`, card `6.72 / 5.60:1` |
+| Danger Soft (`--danger-soft`) | `rgba(158,58,47,0.10)` | `rgba(215,134,123,0.12)` | `--danger` on soft over card `5.76 / 4.62:1` |
+| Inline Select (`--inline-select`) | `rgba(61,92,75,0.105)` | `rgba(132,169,148,0.135)` | Continuous-paragraph active sentence wash |
+| Translated Cue (`--translated-line`) | `rgba(61,92,75,0.28)` | `rgba(132,169,148,0.30)` | Subtle underline when translations are hidden |
+| Rule Accent (`--rule-accent`) | `rgba(61,92,75,0.26)` | `rgba(132,169,148,0.26)` | Soft sage origin for the fading `.writing-rule` |
+| Backdrop (`--backdrop`) | `rgba(29,27,23,0.22)` | `rgba(14,13,11,0.56)` | Warm deep umber sheet scrim (never stark `#000`) |
+| Focus Ring (`--focus-ring`) | `rgba(61,92,75,0.28)` | `rgba(132,169,148,0.32)` | Soft translucent accent halo for `:focus-visible` |
+| Paper Grain (`--grain-opacity`) | `0.022` | `0.028` | Subtle fixed rag-paper grain (suppressed in forced-colors/print) |
+| Scrollbar Thumb (`--scrollbar-thumb`) | `rgba(29,27,23,0.16)` | `rgba(201,194,181,0.16)` | Thin warm scrollbars (`0.28` alpha on hover) |
+
+Additional surface tokens: `--canvas-glow` (soft sunlit top-center radial wash in light; faint warm desk-lamp glow in dark), `--pill-shadow` (tactile soft shadow for the sliding segmented thumb), `--ring-track` (`rgba(29,27,23,0.16)` / `rgba(201,194,181,0.22)` for `ProgressRing` tracks), `--dashed-rule` (`rgba(29,27,23,0.15)` / `rgba(232,224,210,0.17)` for `.file-dropzone` borders), and `--drop-veil` (frosted drag-and-drop overlay). `@media (forced-colors: active)` overrides `:root` and `:root:has(> head > meta[name="color-scheme"][content="dark"|"light"])` to reset `--canvas-glow`, `--grain-opacity`, `--pill-shadow`, and `--elevation-lift` cleanly. `public/favicon.svg` mirrors the Light & Dark palette via `@media (prefers-color-scheme: dark)`.
 
 ## 2. Typography Scale
 
@@ -40,15 +53,19 @@ At most 2 font families (`Newsreader` + `Inter` with system CJK fallbacks) and 3
 ## 3. Paper Lift Elevation & Micro-Motion
 
 - **3-Layer Elevation (`--elevation-lift`)**:
-  - Top specular rim (`inset 0 1px 0 rgba(255,255,255,0.94)` light / `0.065` dark)
-  - Delicate contact ring (`0 0 0 1px rgba(...)` + `0 2px 6px -2px`)
-  - Suspended ambient diffusion (`0 10px 28px -12px rgba(29,27,23,0.085)` light / `0 14px 32px -12px rgba(0,0,0,0.52)` dark) — kept light and close so the bottom never looks heavy.
-- **Asymmetric Apple Easing**:
-  - Open / Lift: `300ms cubic-bezier(0.22, 1, 0.36, 1)` (`translateY(-2px)`).
-  - Close / Settle: `220ms cubic-bezier(0.32, 0.04, 0.24, 1)`.
-  - Micro press detent on click: `scale(0.996)` for `90ms`.
-- **Zero Horizontal Shift**: `.sentence-block` locks `padding-inline: 22px; margin-inline: -22px;` across rest, hover, and active states so English line breaks never jitter.
-- **Fading Ink Hairline (`.writing-rule`)**: `1px` left-to-right fading gradient (`9px` symmetric vertical margins) that appears only while a sentence is lifted, subtly separating English from the writing zone without visual weight.
+  - Top specular rim (`inset 0 1px 0 rgba(255,254,250,0.94)` light / `rgba(255,250,240,0.05)` dark)
+  - Delicate contact ring (`0 0 0 1px rgba(...)` + `0 2px 6px -2px` light / `0 2px 8px -2px` dark)
+  - Suspended ambient diffusion (`0 12px 30px -14px rgba(29,27,23,0.08)` light / `0 14px 32px -12px rgba(10,9,7,0.46)` dark — warm umber shadows, never stark `#000`).
+- **Physics Springs & Asymmetric Apple Curves**:
+  - `--ease-open: cubic-bezier(0.22, 1, 0.36, 1)` (`--dur-open: 300ms`) — lifting / opening.
+  - `--ease-close: cubic-bezier(0.32, 0.04, 0.24, 1)` (`--dur-close: 220ms`) — settling / collapsing.
+  - `--ease-spring`: damped harmonic oscillator via CSS `linear()` (stiffness `340`, damping `28`, mass `1`, ~`2.5%` overshoot; `cubic-bezier(0.22, 1.08, 0.36, 1)` fallback inside `@supports`) paired with `--dur-thumb: 360ms` for the sliding segmented thumb.
+  - `--ease-spring-soft`: critically damped `linear()` (`0%` overshoot; `cubic-bezier(0.22, 1, 0.36, 1)` fallback) for cards and dialogs.
+  - `--dur-micro: 160ms` for micro-interactions; press detent on click: `scale(0.996)` for `90ms`.
+- **Zero Horizontal Shift & Vertical Jump**: `.sentence-block` locks `padding-inline: 22px; margin-inline: -22px;` across rest, hover, and active states so English line breaks never jitter.
+- **Fading Ink Hairline (`.writing-rule`)**: `1px` left-to-right fading gradient starting from `--rule-accent` with constant vertical spacing (`margin: 7px 0`), animating solely via `transform: scaleX(...)` and `opacity` while lifted for a true `0px` vertical jump.
+- **Sliding Pill (`SegmentedControl`)**: Native radio group with a shared `.segmented-thumb` measured via `getBoundingClientRect()` (`ResizeObserver` + `document.fonts.ready`) that glides with `--ease-spring` after first paint without sliding in on load or dialog open.
+- **View Transitions & Reduced Motion**: Theme toggles run a circular clip-path wipe (`data-vt="theme"`); layout/visibility switches run a quick prose cross-fade (`data-vt="mode"`) separating `.topbar` / `.progress-rail`. All spatial springs, wipes, loading pulse, `ProgressRing` arc transitions, and smooth scrolling respect `prefers-reduced-motion: reduce` without blanket `transition: none !important`.
 - **Global Depth-of-Field Dimming**: When any sentence is active (`body.is-focusing`), surrounding sentences dim to `0.34` (lifting to `0.78` on hover), title dims to `0.42`, topbar dims to `0.72` (`1` on hover), and footer dims to `0.34`.
 
 ## 4. Layout Modes & State Rules
@@ -58,7 +75,7 @@ At most 2 font families (`Newsreader` + `Inter` with system CJK fallbacks) and 3
 | `分句流` + `常驻` | Stacked sentence blocks with unified single-slot `<textarea>`. Translated sentences stay visible in muted ink; clicking lifts card in-place with `0px` jump. |
 | `分句流` + `自动隐藏` | Inactive slots collapse smoothly (`grid-template-rows: 0fr`); translated sentences show subtle `--translated-line` underline. |
 | `自然段` + `自动隐藏` | Authentic continuous `<p>` flow with `box-decoration-break: clone` rounded sentence spotlight and a smooth lifted paper-slip drawer below the paragraph. |
-| `自然段` + `常驻` | Automatically expands to bilingual sentence-by-sentence view so Chinese translations never tear mid-line English flow; switching back to `自然段` from `常驻` auto-selects `自动隐藏`. |
+| `自然段` + `常驻` | Switching to `常驻` from `自然段` auto-selects `分句流`, and switching back to `自然段` from `常驻` auto-selects `自动隐藏`, so Chinese translations never tear mid-line English flow. |
 
 ## 5. Keyboard & Pointer Interactions
 
@@ -67,4 +84,6 @@ At most 2 font families (`Newsreader` + `Inter` with system CJK fallbacks) and 3
 - **Click outside / `Esc`**: Collapses active sentence and restores full page brightness.
 - **`Enter`** (IME-safe, without `Shift`): Advances to next sentence. `Shift+Enter` inserts newline.
 - **`Tab` / `Shift+Tab`**: Advances / retreats one sentence (global `Tab`/`Enter` when idle jumps to first untranslated sentence).
-- **Library Sheet (`<dialog>`)**: Native `showModal()` with `closedby="any"` + coordinate fallback, frosted backdrop, `overscroll-behavior: contain`, and smooth top-layer entry/exit.
+- **`Ctrl/Cmd + K`**: Toggles the Library `<dialog>` (IME-safe and `e.repeat`-guarded; flushes pending saves before opening).
+- **Library Sheet (`<dialog>`)**: Native `showModal()` with `closedby="any"` + pointer-origin backdrop fallback, frosted backdrop, `overscroll-behavior: contain`, per-article `ProgressRing` (0% / partial / completed checkmark), smooth top-layer entry/exit, and quiet delete confirmation with keyboard focus handoff.
+- **Quiet State Feedback**: Footer shows subtle save status (`本地自动保存` / `正在保存…` / `已保存 HH:MM`, with a retry button on save failure and dismissible notice for file-drop errors) and switches the hint line to `全文已译完 · N 句` at 100% completion. Top-level `ErrorBoundary` renders a calm `纸面暂歇` recovery screen without touching local archives.

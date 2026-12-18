@@ -5,6 +5,8 @@ import type {
   PatchTranslationsResponse,
 } from '../types/article.ts';
 
+const DEFAULT_TIMEOUT_MS = 15_000;
+
 export class ApiError extends Error {
   readonly status: number;
 
@@ -28,20 +30,68 @@ async function parseErrorMessage(res: Response): Promise<string> {
 }
 
 async function requestJson<T>(input: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(input, {
-    ...init,
-    headers: {
-      Accept: 'application/json',
-      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
-      ...init?.headers,
-    },
-  });
+  const shouldTimeout = !init?.keepalive;
+  const controller = shouldTimeout ? new AbortController() : null;
+  let timedOut = false;
+  let timeoutId: ReturnType<typeof globalThis.setTimeout> | undefined;
 
-  if (!res.ok) {
-    throw new ApiError(await parseErrorMessage(res), res.status);
+  const callerSignal = init?.signal;
+  const handleCallerAbort = () => {
+    controller?.abort(callerSignal?.reason);
+  };
+
+  if (controller) {
+    if (callerSignal) {
+      if (callerSignal.aborted) {
+        controller.abort(callerSignal.reason);
+      } else {
+        callerSignal.addEventListener('abort', handleCallerAbort, { once: true });
+      }
+    }
+    timeoutId = globalThis.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, DEFAULT_TIMEOUT_MS);
   }
 
-  return (await res.json()) as T;
+  try {
+    const res = await fetch(input, {
+      ...init,
+      signal: controller ? controller.signal : callerSignal,
+      headers: {
+        Accept: 'application/json',
+        ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+        ...init?.headers,
+      },
+    });
+
+    if (!res.ok) {
+      throw new ApiError(await parseErrorMessage(res), res.status);
+    }
+
+    if (res.status === 204 || res.headers.get('content-length') === '0') {
+      return undefined as T;
+    }
+
+    const contentType = res.headers.get('content-type') ?? '';
+    if (contentType && !/\bjson\b/i.test(contentType)) {
+      throw new ApiError('Unexpected response format', res.status);
+    }
+
+    return (await res.json()) as T;
+  } catch (err) {
+    if (timedOut) {
+      throw new ApiError('请求超时，请检查本地服务', 408);
+    }
+    throw err;
+  } finally {
+    if (timeoutId !== undefined) {
+      globalThis.clearTimeout(timeoutId);
+    }
+    if (callerSignal && controller) {
+      callerSignal.removeEventListener('abort', handleCallerAbort);
+    }
+  }
 }
 
 export async function listArticles(): Promise<ArticleSummary[]> {
