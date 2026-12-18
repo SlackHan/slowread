@@ -1,0 +1,137 @@
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ArticleStorage, SAMPLE_ARTICLE_ID, StorageError } from './storage.ts';
+
+describe('ArticleStorage', () => {
+  let tempDir: string;
+  let storage: ArticleStorage;
+
+  beforeEach(async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'slow-reading-test-'));
+    storage = new ArticleStorage({
+      articlesDir: join(tempDir, 'articles'),
+      sampleFilePath: resolve(process.cwd(), 'server', 'seed', 'sample.txt'),
+    });
+  });
+
+  afterEach(async () => {
+    await rm(tempDir, { recursive: true, force: true });
+  });
+
+  it('seeds sample.txt on first initialization with clean empty translations', async () => {
+    const articles = await storage.listArticles();
+    expect(articles).toHaveLength(1);
+    expect(articles[0]).toMatchObject({
+      id: SAMPLE_ARTICLE_ID,
+      title: 'The Quiet Architecture of Slow Reading',
+      sentenceCount: 20,
+      translatedCount: 0,
+    });
+
+    const seeded = await storage.getArticle(SAMPLE_ARTICLE_ID);
+    expect(seeded).not.toBeNull();
+    expect(seeded?.paragraphs).toHaveLength(5);
+    expect(seeded?.translations).toEqual({});
+
+    // Ensure no leftover .tmp files exist after atomic write
+    const files = await readdir(storage.articlesDir);
+    expect(files).toEqual([`${SAMPLE_ARTICLE_ID}.json`]);
+  });
+
+  it('creates a new article, persists pretty-printed JSON, and sorts list by updatedAt desc', async () => {
+    await storage.init();
+
+    // Wait briefly so updatedAt is strictly newer than the seeded sample
+    await new Promise((r) => setTimeout(r, 15));
+
+    const created = await storage.createArticle({
+      title: 'Test Essay',
+      content: 'First sentence. Second sentence.\n\nThird sentence.',
+    });
+
+    expect(created.title).toBe('Test Essay');
+    expect(created.paragraphs).toEqual([
+      [
+        { id: 'p0-s0', text: 'First sentence.' },
+        { id: 'p0-s1', text: 'Second sentence.' },
+      ],
+      [{ id: 'p1-s0', text: 'Third sentence.' }],
+    ]);
+    expect(created.translations).toEqual({});
+
+    const rawFile = await readFile(
+      join(storage.articlesDir, `${created.id}.json`),
+      'utf-8',
+    );
+    expect(rawFile).toContain('\n  "title": "Test Essay"');
+
+    const summaries = await storage.listArticles();
+    expect(summaries).toHaveLength(2);
+    expect(summaries[0].id).toBe(created.id);
+    expect(summaries[0].sentenceCount).toBe(3);
+    expect(summaries[1].id).toBe(SAMPLE_ARTICLE_ID);
+  });
+
+  it('patches translations incrementally, deletes empty entries, and updates translatedCount', async () => {
+    const firstPatch = await storage.patchTranslations(SAMPLE_ARTICLE_ID, {
+      'p0-s0': '在一个为无摩擦滑动而设计的时代，选择慢读几乎像是一种安静的反抗。',
+      'p0-s1': '每个现代界面都在低语着同样的承诺。',
+    });
+
+    expect(firstPatch).not.toBeNull();
+    expect(firstPatch?.translatedCount).toBe(2);
+
+    const secondPatch = await storage.patchTranslations(SAMPLE_ARTICLE_ID, {
+      'p0-s1': '   ',
+      'p0-s2': '然而，认知科学研究者们反复发出警告。',
+    });
+
+    expect(secondPatch).not.toBeNull();
+    expect(secondPatch?.translatedCount).toBe(2);
+
+    const stored = await storage.getArticle(SAMPLE_ARTICLE_ID);
+    expect(stored?.translations).toEqual({
+      'p0-s0': '在一个为无摩擦滑动而设计的时代，选择慢读几乎像是一种安静的反抗。',
+      'p0-s2': '然而，认知科学研究者们反复发出警告。',
+    });
+  });
+
+  it('deletes an article and returns false for non-existent IDs', async () => {
+    await storage.init();
+
+    const deleted = await storage.deleteArticle(SAMPLE_ARTICLE_ID);
+    expect(deleted).toBe(true);
+
+    const missing = await storage.getArticle(SAMPLE_ARTICLE_ID);
+    expect(missing).toBeNull();
+
+    const deletedAgain = await storage.deleteArticle(SAMPLE_ARTICLE_ID);
+    expect(deletedAgain).toBe(false);
+
+    // Deleting the last article in the same session must not re-seed it immediately
+    const listAfterDelete = await storage.listArticles();
+    expect(listAfterDelete).toEqual([]);
+  });
+
+  it('rejects path traversal and invalid article IDs', async () => {
+    const badIds = [
+      '../secret',
+      '..\\secret',
+      'foo/bar',
+      'foo.json',
+      '',
+      'a'.repeat(65),
+      'has space',
+    ];
+
+    for (const badId of badIds) {
+      await expect(storage.getArticle(badId)).rejects.toThrow(StorageError);
+      await expect(storage.patchTranslations(badId, { 'p0-s0': 'hi' })).rejects.toThrow(
+        StorageError,
+      );
+      await expect(storage.deleteArticle(badId)).rejects.toThrow(StorageError);
+    }
+  });
+});

@@ -1,0 +1,140 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { ArticleStorage, StorageError } from './storage.ts';
+
+const MAX_BODY_BYTES = 5 * 1024 * 1024; // 5 MiB
+
+function sendJson(res: ServerResponse, statusCode: number, body: unknown): void {
+  const payload = JSON.stringify(body);
+  res.statusCode = statusCode;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.end(payload);
+}
+
+async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let totalBytes = 0;
+
+  for await (const chunk of req) {
+    const buf = typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer);
+    totalBytes += buf.length;
+    if (totalBytes > MAX_BODY_BYTES) {
+      throw new StorageError('Request body too large', 413);
+    }
+    chunks.push(buf);
+  }
+
+  const raw = Buffer.concat(chunks).toString('utf-8').trim();
+  if (!raw) {
+    return {};
+  }
+
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new StorageError('Invalid JSON body', 400);
+  }
+}
+
+export type ApiRequestHandler = (
+  req: IncomingMessage,
+  res: ServerResponse,
+) => Promise<boolean>;
+
+export function createApiHandler(storage: ArticleStorage): ApiRequestHandler {
+  return async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
+    const rawUrl = req.url ?? '/';
+    const url = new URL(rawUrl, 'http://localhost');
+    const pathname = url.pathname;
+
+    if (pathname !== '/api' && !pathname.startsWith('/api/')) {
+      return false;
+    }
+
+    const method = (req.method ?? 'GET').toUpperCase();
+
+    try {
+      // GET /api/articles | POST /api/articles
+      if (pathname === '/api/articles') {
+        if (method === 'GET') {
+          const articles = await storage.listArticles();
+          sendJson(res, 200, { articles });
+          return true;
+        }
+        if (method === 'POST') {
+          const body = (await readJsonBody(req)) as Record<string, unknown>;
+          const article = await storage.createArticle({
+            title: body.title as string | undefined,
+            content: body.content as string,
+          });
+          sendJson(res, 201, { article });
+          return true;
+        }
+        sendJson(res, 405, { error: 'Method not allowed' });
+        return true;
+      }
+
+      // PATCH /api/articles/:id/translations
+      const patchMatch = pathname.match(/^\/api\/articles\/([^/]+)\/translations$/);
+      if (patchMatch) {
+        if (method !== 'PATCH') {
+          sendJson(res, 405, { error: 'Method not allowed' });
+          return true;
+        }
+        const id = decodeURIComponent(patchMatch[1]);
+        const body = (await readJsonBody(req)) as Record<string, unknown>;
+        const result = await storage.patchTranslations(
+          id,
+          body.translations as Record<string, string>,
+        );
+        if (!result) {
+          sendJson(res, 404, { error: 'Article not found' });
+          return true;
+        }
+        sendJson(res, 200, result);
+        return true;
+      }
+
+      // GET /api/articles/:id | DELETE /api/articles/:id
+      const articleMatch = pathname.match(/^\/api\/articles\/([^/]+)$/);
+      if (articleMatch) {
+        const id = decodeURIComponent(articleMatch[1]);
+        if (method === 'GET') {
+          const article = await storage.getArticle(id);
+          if (!article) {
+            sendJson(res, 404, { error: 'Article not found' });
+            return true;
+          }
+          sendJson(res, 200, { article });
+          return true;
+        }
+        if (method === 'DELETE') {
+          const deleted = await storage.deleteArticle(id);
+          if (!deleted) {
+            sendJson(res, 404, { error: 'Article not found' });
+            return true;
+          }
+          sendJson(res, 200, { ok: true });
+          return true;
+        }
+        sendJson(res, 405, { error: 'Method not allowed' });
+        return true;
+      }
+
+      sendJson(res, 404, { error: 'Not found' });
+      return true;
+    } catch (err) {
+      if (err instanceof StorageError) {
+        sendJson(res, err.statusCode, { error: err.message });
+        return true;
+      }
+      if (err instanceof URIError) {
+        sendJson(res, 400, { error: 'Malformed URL' });
+        return true;
+      }
+      console.error('[api] unexpected error:', err);
+      sendJson(res, 500, { error: 'Internal server error' });
+      return true;
+    }
+  };
+}

@@ -1,0 +1,52 @@
+# Slow Reading — Project Agent Guide
+
+## 1. Product Identity & Scope
+- **What it is**: A personal, desktop-first web app for strengthening English reading comprehension through sentence-by-sentence human translation (English to Chinese).
+- **Design philosophy**: Strict **Less is More** — Material Design 3 roundness & tonal restraint fused with Apple's typographic calm and tactile micro-motion. The interface must stay quiet so the prose is the protagonist.
+- **Current non-goals** (do NOT add unless the user explicitly asks):
+  - No accounts, auth, cloud sync, or multi-user backend.
+  - No pure-Chinese reading mode or Markdown/TXT export toolbar.
+  - No AI translation/grading unless requested in a future milestone.
+  - No manual sentence merge/split controls yet.
+
+## 2. Architecture & File Map
+- **Stack**: Vite 6 + React 19 + TypeScript 5.8 + native modular CSS with Design Tokens (no Tailwind, no UI component library) + Vitest 3.
+- **Single-port local server**: The local REST API (`/api/*`) runs directly as Vite middleware in dev (`npm run dev`, `http://127.0.0.1:5173`) and in a lightweight Node HTTP server for production (`npm start`).
+- **Directory map**:
+  - `src/styles/tokens.css` & `src/styles/global.css` — All Warm Paper optical tokens, Paper Lift elevation, layout modes, and dialog styles.
+  - `src/lib/segmenter.ts` (+ `.test.ts`) — Pure English sentence segmentation (`Intl.Segmenter` + abbreviation/acronym/decimal/quote protection).
+  - `src/types/article.ts` — Shared frontend/backend types (`p<pIdx>-s<sIdx>` sentence IDs).
+  - `src/api/client.ts` — Typed REST client (`keepalive` supported for unload flush).
+  - `src/components/TopBar.tsx` — Minimal single-line header, 2px progress rail, layout/visibility segmented pills, Light/Dark scheme toggle, and Library trigger.
+  - `src/components/ArticleReader.tsx` — Persistent-DOM reader implementing both Editorial (`分句流`) and Continuous Magazine (`自然段`) modes.
+  - `src/components/LibrarySheet.tsx` — Native `<dialog>` for switching/deleting articles and importing `.txt`/`.md` or pasted text.
+  - `server/storage.ts` (+ `.test.ts`) — Atomic JSON persistence (`data/articles/<id>.json`), strict ID regex validation, per-article write lock, and first-run seeding from `server/seed/sample.txt`.
+  - `server/apiHandler.ts` (+ `.test.ts`) — REST handler (`GET/POST /api/articles`, `GET/DELETE /api/articles/:id`, `PATCH /api/articles/:id/translations`).
+  - `server/seed/sample.txt` — Built-in starter article shipped with the app.
+  - `data/articles/*.json` — Local-only user translation archives (**gitignored**; never commit personal data).
+
+## 3. Non-Negotiable Visual & Interaction Laws
+Before editing any UI or CSS, read `docs/design-system.md`. Never violate these core decisions:
+1. **Warm Paper + Newsreader**: Light canvas `#F7F5F0` / Dark `#141311`; lifted card `#FFFEFB` / `#211F1C` (never cold `#FFFFFF` on warm paper). English in `Newsreader` `20px`; Chinese in clean sans `17px` (`line-height: 1.62`, `min-block-size: 1lh`).
+2. **Paper Lift (Single Layer Only)**: Never use nested "box-in-box" cards or thick outer borders. Active sentence + writing area lift together as one unified ivory sheet with 3-layer diffused elevation and a subtle fading ink hairline (`.writing-rule`).
+3. **Zero-Chrome Translation Input**: Inside the active translation card, keep **zero** placeholder text, **zero** hint text, **zero** visible buttons, and **zero** bottom toolbar. Actions are self-evident.
+4. **Unified Single Slot & Zero Layout Jump**: Keep sentence DOM persistent (never tear down DOM on click) so `grid-template-rows: 0fr <-> 1fr` glides smoothly. In `分句流`, the same `<textarea>` serves resting muted text and focused editing (`0px` vertical jump).
+5. **Dual Layout + Visibility Modes**: Always preserve both `自然段 | 分句流` and `常驻 | 自动隐藏` switches, plus re-click active sentence to collapse and global spotlight dimming.
+6. **IME-Safe Keyboard Flow**: Always guard `Enter` and `Tab` handlers with `e.nativeEvent.isComposing || e.keyCode === 229` so Chinese Pinyin confirmation never jumps sentences.
+7. **CSS Discipline**: Never use `transition: all`; honor `prefers-reduced-motion: reduce`; keep `<meta name="color-scheme" content="light dark">` synced via `:root:has(...)` and `light-dark()` with `prefers-color-scheme` fallbacks.
+
+## 4. Deep-Dive Docs (Read On Demand)
+- `docs/design-system.md` — Exact color tokens, shadow layers, motion curves, and mode state machine.
+- `docs/roadmap.md` — Completed MVP scope, deferred ideas, and iteration log.
+
+## 5. Development & Verification Workflow
+- **Collaboration style**: Keep high-level requirements, architecture, and visual review in the main conversation; delegate self-contained module coding or test authoring to same-model subagents (`Model: "inherit"`) when helpful to keep main context clean.
+- **Commands**:
+  - `npm run dev` — Start Vite + local API on `http://127.0.0.1:5173`.
+  - `npm test` — Run all Vitest unit & HTTP integration tests.
+  - `npm run build` — TypeScript project check (`tsc -b`) + Vite production bundle.
+  - `npm start` — Serve built `dist/` + `/api/*` via standalone Node server.
+- **Done criteria**:
+  - Every code change must pass `npm test` and `npm run build` with zero errors.
+  - Any UI/CSS change must be visually inspected in a real browser across Light & Dark modes (and desktop + mobile viewports) to confirm zero regressions in Paper Lift symmetry, contrast, or overflow.
+  - Update `docs/roadmap.md` (and `docs/design-system.md` if visual tokens change) when landing a milestone.

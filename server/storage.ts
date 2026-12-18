@@ -1,0 +1,338 @@
+import { randomBytes } from 'node:crypto';
+import {
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
+import { segmentArticleText } from '../src/lib/segmenter.ts';
+import type {
+  Article,
+  ArticleSentence,
+  ArticleSummary,
+  CreateArticleRequest,
+  PatchTranslationsResponse,
+} from '../src/types/article.ts';
+
+export const ARTICLE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+export const SAMPLE_ARTICLE_ID = 'sample-slow-reading';
+
+export class StorageError extends Error {
+  readonly statusCode: number;
+
+  constructor(message: string, statusCode: number) {
+    super(message);
+    this.name = 'StorageError';
+    this.statusCode = statusCode;
+  }
+}
+
+export interface ArticleStorageOptions {
+  articlesDir?: string;
+  sampleFilePath?: string;
+}
+
+export function validateArticleId(id: string): string {
+  if (typeof id !== 'string' || !ARTICLE_ID_RE.test(id)) {
+    throw new StorageError('Invalid article ID', 400);
+  }
+  return id;
+}
+
+function toParagraphSentences(paragraphs: string[][]): ArticleSentence[][] {
+  return paragraphs.map((sentences, pIdx) =>
+    sentences.map((text, sIdx) => ({
+      id: `p${pIdx}-s${sIdx}`,
+      text,
+    })),
+  );
+}
+
+function countArticleStats(article: Article): {
+  sentenceCount: number;
+  translatedCount: number;
+} {
+  let sentenceCount = 0;
+  let translatedCount = 0;
+
+  for (const paragraph of article.paragraphs) {
+    for (const sentence of paragraph) {
+      sentenceCount += 1;
+      const value = article.translations[sentence.id];
+      if (typeof value === 'string' && value.trim().length > 0) {
+        translatedCount += 1;
+      }
+    }
+  }
+
+  return { sentenceCount, translatedCount };
+}
+
+function toSummary(article: Article): ArticleSummary {
+  const { sentenceCount, translatedCount } = countArticleStats(article);
+  return {
+    id: article.id,
+    title: article.title,
+    sentenceCount,
+    translatedCount,
+    createdAt: article.createdAt,
+    updatedAt: article.updatedAt,
+  };
+}
+
+function generateArticleId(title: string): string {
+  const slug = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 36);
+  const suffix = randomBytes(4).toString('hex');
+  return slug ? `${slug}-${suffix}` : `article-${suffix}`;
+}
+
+function isNodeError(err: unknown, code: string): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'code' in err &&
+    (err as { code?: string }).code === code
+  );
+}
+
+export class ArticleStorage {
+  readonly articlesDir: string;
+  readonly sampleFilePath: string;
+
+  private initPromise: Promise<void> | null = null;
+  private writeLocks = new Map<string, Promise<unknown>>();
+
+  constructor(options: ArticleStorageOptions = {}) {
+    this.articlesDir = resolve(
+      options.articlesDir ?? join(process.cwd(), 'data', 'articles'),
+    );
+    this.sampleFilePath = resolve(
+      options.sampleFilePath ?? join(process.cwd(), 'server', 'seed', 'sample.txt'),
+    );
+  }
+
+  init(): Promise<void> {
+    if (!this.initPromise) {
+      this.initPromise = this.ensureInitialized().catch((err) => {
+        this.initPromise = null;
+        throw err;
+      });
+    }
+    return this.initPromise;
+  }
+
+  private async ensureInitialized(): Promise<void> {
+    await mkdir(this.articlesDir, { recursive: true });
+
+    const entries = await readdir(this.articlesDir);
+    const hasJsonFiles = entries.some((name) => name.endsWith('.json'));
+
+    if (!hasJsonFiles && existsSync(this.sampleFilePath)) {
+      const sampleText = await readFile(this.sampleFilePath, 'utf-8');
+      const segmented = segmentArticleText(sampleText);
+      if (segmented.paragraphs.length > 0) {
+        const now = new Date().toISOString();
+        const sampleArticle: Article = {
+          id: SAMPLE_ARTICLE_ID,
+          title: segmented.title,
+          paragraphs: toParagraphSentences(segmented.paragraphs),
+          translations: {},
+          createdAt: now,
+          updatedAt: now,
+        };
+        await this.writeArticleAtomic(sampleArticle);
+      }
+    }
+  }
+
+  private resolveArticlePath(id: string): string {
+    const validId = validateArticleId(id);
+    const targetPath = resolve(this.articlesDir, `${validId}.json`);
+    const rel = relative(this.articlesDir, targetPath);
+    if (rel.startsWith('..') || rel.includes('/') || rel.includes('\\')) {
+      throw new StorageError('Invalid article ID', 400);
+    }
+    return targetPath;
+  }
+
+  private async writeArticleAtomic(article: Article): Promise<void> {
+    const targetPath = this.resolveArticlePath(article.id);
+    const tmpName = `${article.id}.json.${randomBytes(6).toString('hex')}.tmp`;
+    const tmpPath = join(this.articlesDir, tmpName);
+    const payload = `${JSON.stringify(article, null, 2)}\n`;
+
+    try {
+      await writeFile(tmpPath, payload, 'utf-8');
+      await rename(tmpPath, targetPath);
+    } catch (err) {
+      await unlink(tmpPath).catch(() => {});
+      throw err;
+    }
+  }
+
+  private withArticleLock<T>(id: string, task: () => Promise<T>): Promise<T> {
+    const previous = this.writeLocks.get(id) ?? Promise.resolve();
+    const next = previous.catch(() => {}).then(task);
+    const tracked = next.finally(() => {
+      if (this.writeLocks.get(id) === tracked) {
+        this.writeLocks.delete(id);
+      }
+    });
+    this.writeLocks.set(id, tracked);
+    return next;
+  }
+
+  async listArticles(): Promise<ArticleSummary[]> {
+    await this.init();
+    const entries = await readdir(this.articlesDir);
+    const jsonFiles = entries.filter((name) => name.endsWith('.json'));
+
+    const summaries: ArticleSummary[] = [];
+    for (const file of jsonFiles) {
+      const id = file.slice(0, -'.json'.length);
+      if (!ARTICLE_ID_RE.test(id)) {
+        continue;
+      }
+      const article = await this.readArticleByPath(join(this.articlesDir, file));
+      if (article) {
+        summaries.push(toSummary(article));
+      }
+    }
+
+    summaries.sort((a, b) => {
+      const updatedDiff = b.updatedAt.localeCompare(a.updatedAt);
+      if (updatedDiff !== 0) return updatedDiff;
+      const createdDiff = b.createdAt.localeCompare(a.createdAt);
+      if (createdDiff !== 0) return createdDiff;
+      return a.id.localeCompare(b.id);
+    });
+
+    return summaries;
+  }
+
+  private async readArticleByPath(filePath: string): Promise<Article | null> {
+    try {
+      const raw = await readFile(filePath, 'utf-8');
+      return JSON.parse(raw) as Article;
+    } catch (err) {
+      if (isNodeError(err, 'ENOENT')) {
+        return null;
+      }
+      throw err;
+    }
+  }
+
+  async getArticle(id: string): Promise<Article | null> {
+    await this.init();
+    const filePath = this.resolveArticlePath(id);
+    return this.readArticleByPath(filePath);
+  }
+
+  async createArticle(input: CreateArticleRequest): Promise<Article> {
+    await this.init();
+
+    if (typeof input.content !== 'string' || !input.content.trim()) {
+      throw new StorageError('Article content must not be empty', 400);
+    }
+
+    if (input.title !== undefined && typeof input.title !== 'string') {
+      throw new StorageError('Article title must be a string', 400);
+    }
+
+    const segmented = segmentArticleText(input.content, input.title);
+    if (segmented.paragraphs.length === 0) {
+      throw new StorageError('Article content contains no sentences', 400);
+    }
+
+    const now = new Date().toISOString();
+    const id = generateArticleId(segmented.title);
+    const article: Article = {
+      id,
+      title: segmented.title,
+      paragraphs: toParagraphSentences(segmented.paragraphs),
+      translations: {},
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await this.writeArticleAtomic(article);
+    return article;
+  }
+
+  async patchTranslations(
+    id: string,
+    translationsPatch: Record<string, string>,
+  ): Promise<PatchTranslationsResponse | null> {
+    await this.init();
+    const validId = validateArticleId(id);
+
+    if (
+      typeof translationsPatch !== 'object' ||
+      translationsPatch === null ||
+      Array.isArray(translationsPatch)
+    ) {
+      throw new StorageError('translations must be a key-value object', 400);
+    }
+
+    for (const [key, value] of Object.entries(translationsPatch)) {
+      if (typeof key !== 'string' || typeof value !== 'string') {
+        throw new StorageError('Translation entries must be string pairs', 400);
+      }
+    }
+
+    return this.withArticleLock(validId, async () => {
+      const filePath = this.resolveArticlePath(validId);
+      const existing = await this.readArticleByPath(filePath);
+      if (!existing) {
+        return null;
+      }
+
+      const nextTranslations: Record<string, string> = { ...existing.translations };
+      for (const [sentenceId, text] of Object.entries(translationsPatch)) {
+        if (text.trim().length === 0) {
+          delete nextTranslations[sentenceId];
+        } else {
+          nextTranslations[sentenceId] = text;
+        }
+      }
+
+      const updatedAt = new Date().toISOString();
+      const updatedArticle: Article = {
+        ...existing,
+        translations: nextTranslations,
+        updatedAt,
+      };
+
+      await this.writeArticleAtomic(updatedArticle);
+
+      const { translatedCount } = countArticleStats(updatedArticle);
+      return { updatedAt, translatedCount };
+    });
+  }
+
+  async deleteArticle(id: string): Promise<boolean> {
+    await this.init();
+    const validId = validateArticleId(id);
+
+    return this.withArticleLock(validId, async () => {
+      const filePath = this.resolveArticlePath(validId);
+      try {
+        await unlink(filePath);
+        return true;
+      } catch (err) {
+        if (isNodeError(err, 'ENOENT')) {
+          return false;
+        }
+        throw err;
+      }
+    });
+  }
+}
