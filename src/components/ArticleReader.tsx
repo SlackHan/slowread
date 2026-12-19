@@ -233,6 +233,7 @@ export function ArticleReader({
           target.closest('.inline-sentence') ||
           target.closest('.para-drawer-shell') ||
           target.closest('.topbar') ||
+          target.closest('[popover]') ||
           target.closest('dialog'))
       ) {
         return;
@@ -253,7 +254,7 @@ export function ArticleReader({
       const target = e.target;
       if (
         target instanceof Element &&
-        target.closest('input, textarea, button, select, a, dialog, [role="button"]')
+        target.closest('input, textarea, button, select, a, dialog, [popover], [role="button"]')
       ) {
         return;
       }

@@ -1,5 +1,16 @@
-import { useEffect } from 'react';
+import { useEffect, useId, useLayoutEffect, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
+import { flushSync } from 'react-dom';
+import {
+  applyThemeToDocument,
+  DEFAULT_THEME_ID,
+  isThemeId,
+  readStoredTheme,
+  THEME_STORAGE_KEY,
+  THEMES,
+  writeStoredTheme,
+} from '../lib/themes.ts';
+import type { ThemeId } from '../lib/themes.ts';
 import { SegmentedControl } from './SegmentedControl.tsx';
 import type { SegmentedOption } from './SegmentedControl.tsx';
 
@@ -54,6 +65,77 @@ function getMetaColorScheme(): HTMLMetaElement | null {
   return document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
 }
 
+function runThemeWipe(
+  originEl: HTMLElement,
+  applyChange: () => void,
+): void {
+  const doc = document as DocumentWithViewTransition;
+  const root = document.documentElement;
+  if (
+    typeof doc.startViewTransition !== 'function' ||
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+    root.dataset.vt !== undefined
+  ) {
+    applyChange();
+    return;
+  }
+
+  let applied = false;
+  const runApply = () => {
+    if (applied) return;
+    applied = true;
+    applyChange();
+  };
+
+  const rect = originEl.getBoundingClientRect();
+  const x = rect.left + rect.width / 2;
+  const y = rect.top + rect.height / 2;
+  const endRadius = Math.hypot(
+    Math.max(x, window.innerWidth - x),
+    Math.max(y, window.innerHeight - y),
+  );
+
+  root.dataset.vt = 'theme';
+
+  try {
+    const transition = doc.startViewTransition(runApply);
+    void transition.ready
+      .then(() => {
+        try {
+          root.animate(
+            {
+              clipPath: [
+                `circle(0px at ${x}px ${y}px)`,
+                `circle(${endRadius}px at ${x}px ${y}px)`,
+              ],
+            },
+            {
+              duration: 480,
+              easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+              pseudoElement: '::view-transition-new(root)',
+            },
+          );
+        } catch {
+          // Ignore pseudo-element animation errors on partial implementations
+        }
+      })
+      .catch(() => {});
+
+    void transition.finished
+      .catch(() => {})
+      .finally(() => {
+        if (root.dataset.vt === 'theme') {
+          delete root.dataset.vt;
+        }
+      });
+  } catch {
+    if (root.dataset.vt === 'theme') {
+      delete root.dataset.vt;
+    }
+    runApply();
+  }
+}
+
 export function TopBar({
   translatedCount,
   sentenceCount,
@@ -63,6 +145,9 @@ export function TopBar({
   onVisibilityChange,
   onOpenLibrary,
 }: TopBarProps) {
+  const [theme, setTheme] = useState<ThemeId>(readStoredTheme);
+  const themePopoverId = useId();
+
   const progressPct =
     sentenceCount > 0 ? Math.round((translatedCount / sentenceCount) * 100) : 0;
   const progressScale =
@@ -71,20 +156,41 @@ export function TopBar({
   const isMac = getIsMac();
   const libraryShortcutHint = isMac ? '⌘K' : 'Ctrl+K';
 
+  useLayoutEffect(() => {
+    applyThemeToDocument(theme);
+  }, [theme]);
+
   useEffect(() => {
     const handleStorage = (e: StorageEvent) => {
-      if (e.key !== COLOR_SCHEME_STORAGE_KEY) return;
-      const meta = getMetaColorScheme();
-      if (!meta) return;
-      meta.content =
-        e.newValue === 'light' || e.newValue === 'dark'
-          ? e.newValue
-          : 'light dark';
+      if (e.key === COLOR_SCHEME_STORAGE_KEY) {
+        const meta = getMetaColorScheme();
+        if (!meta) return;
+        meta.content =
+          e.newValue === 'light' || e.newValue === 'dark'
+            ? e.newValue
+            : 'light dark';
+      } else if (e.key === THEME_STORAGE_KEY) {
+        setTheme(isThemeId(e.newValue) ? e.newValue : DEFAULT_THEME_ID);
+      }
     };
 
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
   }, []);
+
+  const handleSelectTheme = (
+    nextTheme: ThemeId,
+    event: ReactMouseEvent<HTMLButtonElement>,
+  ) => {
+    if (nextTheme === theme) return;
+    runThemeWipe(event.currentTarget, () => {
+      applyThemeToDocument(nextTheme);
+      writeStoredTheme(nextTheme);
+      flushSync(() => {
+        setTheme(nextTheme);
+      });
+    });
+  };
 
   const handleToggleScheme = (event: ReactMouseEvent<HTMLButtonElement>) => {
     const meta = getMetaColorScheme();
@@ -105,10 +211,7 @@ export function TopBar({
       stored === 'light' || stored === 'dark' ? stored : systemScheme;
     const target = rendered === 'dark' ? 'light' : 'dark';
 
-    let applied = false;
-    const applyScheme = () => {
-      if (applied) return;
-      applied = true;
+    runThemeWipe(event.currentTarget, () => {
       if (target === systemScheme) {
         try {
           localStorage.removeItem(COLOR_SCHEME_STORAGE_KEY);
@@ -124,66 +227,7 @@ export function TopBar({
         }
         meta.content = target;
       }
-    };
-
-    const doc = document as DocumentWithViewTransition;
-    const root = document.documentElement;
-    if (
-      typeof doc.startViewTransition !== 'function' ||
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
-      root.dataset.vt !== undefined
-    ) {
-      applyScheme();
-      return;
-    }
-
-    const rect = event.currentTarget.getBoundingClientRect();
-    const x = rect.left + rect.width / 2;
-    const y = rect.top + rect.height / 2;
-    const endRadius = Math.hypot(
-      Math.max(x, window.innerWidth - x),
-      Math.max(y, window.innerHeight - y),
-    );
-
-    root.dataset.vt = 'theme';
-
-    try {
-      const transition = doc.startViewTransition(applyScheme);
-      void transition.ready
-        .then(() => {
-          try {
-            root.animate(
-              {
-                clipPath: [
-                  `circle(0px at ${x}px ${y}px)`,
-                  `circle(${endRadius}px at ${x}px ${y}px)`,
-                ],
-              },
-              {
-                duration: 480,
-                easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-                pseudoElement: '::view-transition-new(root)',
-              },
-            );
-          } catch {
-            // Ignore pseudo-element animation errors on partial implementations
-          }
-        })
-        .catch(() => {});
-
-      void transition.finished
-        .catch(() => {})
-        .finally(() => {
-          if (root.dataset.vt === 'theme') {
-            delete root.dataset.vt;
-          }
-        });
-    } catch {
-      if (root.dataset.vt === 'theme') {
-        delete root.dataset.vt;
-      }
-      applyScheme();
-    }
+    });
   };
 
   return (
@@ -247,43 +291,86 @@ export function TopBar({
               onChange={onVisibilityChange}
             />
 
-            <button
-              type="button"
-              className="icon-pill"
-              onClick={handleToggleScheme}
-              title="切换明暗主题"
-              aria-label="切换明暗主题"
-            >
-              <span className="icon-moon" aria-hidden="true">
-                <svg
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-                </svg>
-              </span>
-              <span className="icon-sun" aria-hidden="true">
-                <svg
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <circle cx="12" cy="12" r="4" />
-                  <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
-                </svg>
-              </span>
-            </button>
+            <div className="icon-pills-group">
+              <button
+                type="button"
+                className="icon-pill"
+                popoverTarget={themePopoverId}
+                title="切换阅读配色"
+                aria-label="切换阅读配色"
+              >
+                <span className="theme-trigger-dot" aria-hidden="true" />
+              </button>
+
+              <div
+                id={themePopoverId}
+                popover="auto"
+                className="theme-popover"
+                role="group"
+                aria-label="阅读配色主题"
+              >
+                <div className="theme-grid">
+                  {THEMES.map((item) => {
+                    const isSelected = item.id === theme;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className="theme-swatch"
+                        data-swatch={item.id}
+                        aria-pressed={isSelected}
+                        title={`${item.lightName} / ${item.darkName}`}
+                        onClick={(e) => handleSelectTheme(item.id, e)}
+                      >
+                        <span className="theme-swatch-chip" aria-hidden="true">
+                          <span className="theme-swatch-aa">Aa</span>
+                          <span className="theme-swatch-bar" />
+                        </span>
+                        <span className="theme-swatch-label">{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className="icon-pill"
+                onClick={handleToggleScheme}
+                title="切换明暗模式"
+                aria-label="切换明暗模式"
+              >
+                <span className="icon-moon" aria-hidden="true">
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                  </svg>
+                </span>
+                <span className="icon-sun" aria-hidden="true">
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <circle cx="12" cy="12" r="4" />
+                    <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+                  </svg>
+                </span>
+              </button>
+            </div>
           </div>
         </div>
       </header>

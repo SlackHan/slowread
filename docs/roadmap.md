@@ -4,7 +4,7 @@
 
 ### Completed in MVP
 - **Core English-to-Chinese Translation Experience**
-  - Warm Paper light & glare-free **Warm Twilight** dark visual system (`#1D1B18` / `#262420` dark; `9.71:1` canvas / `8.75:1` card) with matching dark-mode `favicon.svg`, `Newsreader` 20px English, and 17px Chinese typography.
+  - 5 paired Light/Dark reading color themes — default **Warm Paper / Warm Twilight** plus 4 Apple-inspired pairs (**Quiet 静谧**, **Graphite 石墨**, **Notes 备忘录**, **Starlight/Midnight 星夜**) — selectable via a native `[popover="auto"]` WYSIWYG swatch tray in `TopBar` with FOUC-free persistence, matching dark-mode `favicon.svg`, `Newsreader` 20px English, and 17px Chinese typography.
   - Refined **Paper Lift** interaction: single-layer warm-ivory elevation, unified single-slot zero-jump editing, fading ink hairline, zero-chrome input box, global depth-of-field spotlight dimming, and re-click collapse.
   - Dual layout (`自然段` / `分句流`) and visibility (`常驻` / `自动隐藏`) switches via sliding-thumb `SegmentedControl` with physics `linear()` springs and View Transitions (circular theme wipe & prose cross-fade).
   - Full IME-safe keyboard flow (`Enter`, `Shift+Enter`, `Tab`, `Shift+Tab`, `Esc`, and `Ctrl/Cmd+K` library toggle).
@@ -12,7 +12,7 @@
 - **Sentence Segmentation Engine**
   - `Intl.Segmenter('en', { granularity: 'sentence' })` + fallback regex splitter with protection for titles, abbreviations, multi-period acronyms, decimals, versions, URLs/emails, and quoted speech.
   - Strips UTF-8 BOM, YAML frontmatter, CommonMark thematic breaks, and Markdown heading prefixes (`#`–`######`) on import.
-  - Verified by 41 unit & integration tests across 3 test files (`segmenter`, `storage`, `apiHandler`).
+  - Verified by 44 unit & integration tests across 4 test files (`segmenter`, `themes`, `storage`, `apiHandler`).
 - **Local File Persistence & Article Library**
   - Lightweight single-port Node REST API (`/api/articles`) integrated into Vite dev & standalone production server (with `SlowReading.vbs` / `scripts/launch.mjs` zero-console desktop launcher and `/api/session` SSE auto-exit).
   - Atomic JSON writes under `data/articles/<id>.json` (gitignored, strictly local) with per-article write lock, Windows `renameWithRetry`, corrupt-JSON resilience (list skipping + typed `500` on single read), per-article serialized frontend save queue, debounced auto-save, and `keepalive` unload flush.

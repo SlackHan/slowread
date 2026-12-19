@@ -41,6 +41,20 @@ Dark Mode uses a glare-free **Warm Twilight** charcoal & stone-parchment palette
 
 Additional surface tokens: `--canvas-glow` (soft sunlit top-center radial wash in light; faint warm desk-lamp glow in dark), `--pill-shadow` (tactile soft shadow for the sliding segmented thumb), `--ring-track` (`rgba(29,27,23,0.16)` / `rgba(201,194,181,0.22)` for `ProgressRing` tracks), `--dashed-rule` (`rgba(29,27,23,0.15)` / `rgba(232,224,210,0.17)` for `.file-dropzone` borders), and `--drop-veil` (frosted drag-and-drop overlay). `@media (forced-colors: active)` overrides `:root` and `:root:has(> head > meta[name="color-scheme"][content="dark"|"light"])` to reset `--canvas-glow`, `--grain-opacity`, `--pill-shadow`, and `--elevation-lift` cleanly. `public/favicon.svg` mirrors the Light & Dark palette via `@media (prefers-color-scheme: dark)`.
 
+### Paired Reading Themes (`data-theme` on `:root`)
+
+In addition to the default **Warm Paper / Warm Twilight** pair (`paper`), `src/styles/tokens.css` defines 4 Apple-inspired paired Light/Dark reading palettes selected via a native `[popover="auto"]` swatch tray in `TopBar` (`localStorage` key `ep-theme`, restored in `index.html` before first paint to prevent FOUC):
+
+| Theme ID | Label | Light Pair (`--bg` / `--card-lift` / `--accent`) | Dark Pair (`--bg` / `--card-lift` / `--accent`) |
+| --- | --- | --- | --- |
+| `paper` (default) | 暖纸 | Warm Paper (`#F7F5F0` / `#FFFEFB` / `#3D5C4B`) | Warm Twilight (`#1D1B18` / `#262420` / `#84A994`) |
+| `quiet` | 静谧 | Apple Quiet Light (`#EBEBEF` / `#F7F7FA` / `#3D6286`) | Apple Books Quiet (`#2B2B2D` / `#363639` / `#88AED0`) |
+| `graphite` | 石墨 | Apple Books Original (`#FBFBFD` / `#FFFFFF` / `#0066CC`) | macOS Dark Graphite (`#1C1C1E` / `#28282B` / `#64A2F0`) |
+| `notes` | 备忘录 | Apple Notes Ivory (`#F7F6F2` / `#FFFFFF` / `#9A670A`) | Apple Notes Dark (`#1E1E1E` / `#2A2A2C` / `#DFAD3C`) |
+| `starlight` | 星夜 | Apple Starlight (`#EFECE6` / `#FAF8F4` / `#4A5D6F`) | Apple Midnight (`#1B1F27` / `#252A35` / `#7FA7D6`) |
+
+Each `:root[data-theme="..."]` block overrides only `--*-light` and `--*-dark` base tokens so `light-dark()`, `@media (prefers-color-scheme: dark)`, `<meta name="color-scheme">`, and `@media (forced-colors: active)` remain unified with zero duplication. Switching themes or toggling Light/Dark shares the same circular View Transition radial wipe (`data-vt="theme"`).
+
 ## 2. Typography Scale
 
 At most 2 font families (`Newsreader` + `Inter` with system CJK fallbacks) and 3 body size steps:

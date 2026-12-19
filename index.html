@@ -10,6 +10,15 @@
         if (savedScheme === 'light' || savedScheme === 'dark') {
           document.querySelector('meta[name="color-scheme"]').content = savedScheme;
         }
+        const savedTheme = localStorage.getItem('ep-theme');
+        if (
+          savedTheme === 'quiet' ||
+          savedTheme === 'graphite' ||
+          savedTheme === 'notes' ||
+          savedTheme === 'starlight'
+        ) {
+          document.documentElement.dataset.theme = savedTheme;
+        }
       } catch {}
     </script>
     <title>Slow Reading</title>
