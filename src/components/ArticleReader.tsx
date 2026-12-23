@@ -19,6 +19,7 @@ import {
 import {
   findAdjacentReviewableId,
   firstUnreviewedId,
+  getReviewPrompt,
   isReviewableSentence,
   listReviewableSentenceIds,
 } from '../lib/reviewMode.ts';
@@ -33,7 +34,9 @@ interface ArticleReaderProps {
   articleId: string;
   paragraphs: ArticleSentence[][];
   translations: Record<string, string>;
+  referenceTranslations?: Record<string, string>;
   backTranslations: Record<string, string>;
+  isAllTranslated?: boolean;
   reviewMode: boolean;
   layout: LayoutMode;
   visibility: VisibilityMode;
@@ -399,26 +402,49 @@ function SentenceReviewActions({
 function SentenceEditActions({
   canMerge,
   canUndo,
+  hasReference,
+  referenceRevealed,
   splitting,
   disabled,
+  onToggleReference,
   onMerge,
   onToggleSplit,
   onUndo,
 }: {
   canMerge: boolean;
   canUndo: boolean;
+  hasReference: boolean;
+  referenceRevealed: boolean;
   splitting: boolean;
   disabled: boolean;
+  onToggleReference: () => void;
   onMerge: () => void;
   onToggleSplit: () => void;
   onUndo: () => void;
 }) {
   return (
     <div className={`sentence-edit-actions${canUndo ? ' has-undo' : ''}`}>
+      {hasReference ? (
+        <>
+          <button
+            type="button"
+            className={`quiet-edit-btn is-primary${referenceRevealed ? ' is-armed' : ''}`}
+            aria-pressed={referenceRevealed}
+            title={referenceRevealed ? '收起参考译文 (Alt+T)' : '查看参考译文 (Alt+T)'}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleReference();
+            }}
+          >
+            {referenceRevealed ? '收起参考' : '参考'}
+          </button>
+          <span className="quiet-edit-sep" aria-hidden="true">·</span>
+        </>
+      ) : null}
       {canUndo ? (
         <button
           type="button"
-          className="quiet-edit-btn quiet-undo-btn"
+          className="quiet-edit-btn is-structure quiet-undo-btn"
           disabled={disabled}
           title="撤销上次合并/拆分 (Alt+Z)"
           onClick={(e) => {
@@ -431,7 +457,7 @@ function SentenceEditActions({
       ) : null}
       <button
         type="button"
-        className="quiet-edit-btn"
+        className="quiet-edit-btn is-structure"
         disabled={disabled || !canMerge}
         title="合并相邻句 (Alt+M)"
         onClick={(e) => {
@@ -443,7 +469,7 @@ function SentenceEditActions({
       </button>
       <button
         type="button"
-        className={`quiet-edit-btn${splitting ? ' is-armed' : ''}`}
+        className={`quiet-edit-btn is-structure${splitting ? ' is-armed' : ''}`}
         disabled={disabled}
         aria-pressed={splitting}
         title={splitting ? '取消拆分 (Esc)' : '拆分句子 (Alt+S)'}
@@ -462,7 +488,9 @@ export function ArticleReader({
   articleId,
   paragraphs,
   translations,
+  referenceTranslations,
   backTranslations,
+  isAllTranslated = false,
   reviewMode,
   layout,
   visibility,
@@ -497,6 +525,7 @@ export function ArticleReader({
 
   const lookupScope = `${articleId}\0${activeId ?? ''}\0${layout}\0${visibility}\0${reviewMode ? '1' : '0'}\0${isDialogOpen ? '1' : '0'}\0${lookupResetToken}`;
   const [revealedOriginalId, setRevealedOriginalId] = useState<string | null>(null);
+  const [revealedRefId, setRevealedRefId] = useState<string | null>(null);
   const [splitArmedScope, setSplitArmedScope] = useState<string | null>(null);
   const splitModeRef = useRef(false);
   const [splitPreview, setSplitPreview] = useState<ActiveSplitPreview | null>(null);
@@ -677,8 +706,8 @@ export function ArticleReader({
   }, [visibleLookup, dismissLookup]);
 
   const reviewableIds = useMemo(
-    () => listReviewableSentenceIds(paragraphs, translations),
-    [paragraphs, translations],
+    () => listReviewableSentenceIds(paragraphs, translations, referenceTranslations),
+    [paragraphs, translations, referenceTranslations],
   );
 
   const { flatSentences, sentenceById } = useMemo(() => {
@@ -704,6 +733,7 @@ export function ArticleReader({
   if (prevRevealScope !== revealScope) {
     setPrevRevealScope(revealScope);
     setRevealedOriginalId(null);
+    setRevealedRefId(null);
   }
 
   useEffect(() => {
@@ -760,8 +790,14 @@ export function ArticleReader({
       if (id !== revealedOriginalId) {
         setRevealedOriginalId(null);
       }
+      if (id !== revealedRefId) {
+        setRevealedRefId(null);
+      }
       if (id !== null) {
-        if (reviewMode && !isReviewableSentence(translations, id)) {
+        if (
+          reviewMode &&
+          !isReviewableSentence(translations, id, referenceTranslations)
+        ) {
           return;
         }
         const sentence = sentenceById.get(id);
@@ -779,7 +815,9 @@ export function ArticleReader({
       sentenceById,
       reviewMode,
       translations,
+      referenceTranslations,
       revealedOriginalId,
+      revealedRefId,
     ],
   );
 
@@ -945,7 +983,7 @@ export function ArticleReader({
         setSplitArmedScope(null);
       }
 
-      if (reviewMode && !isReviewableSentence(translations, id)) {
+      if (reviewMode && !isReviewableSentence(translations, id, referenceTranslations)) {
         return;
       }
 
@@ -957,6 +995,7 @@ export function ArticleReader({
       dismissLookup,
       onSplitSentence,
       openWordLookup,
+      referenceTranslations,
       reviewMode,
       sentenceById,
       toggleSentence,
@@ -1087,11 +1126,11 @@ export function ArticleReader({
         target instanceof Element &&
         (target.closest('.word-popover') ||
           target.closest('.sentence-block') ||
+          target.closest('.reference-slip') ||
           target.closest('.inline-sentence') ||
           target.closest('.para-drawer-shell') ||
           target.closest('.sentence-edit-actions') ||
           target.closest('.sentence-review-actions') ||
-          target.closest('.review-original') ||
           target.closest('.topbar') ||
           target.closest('[popover]') ||
           target.closest('dialog'))
@@ -1131,6 +1170,10 @@ export function ArticleReader({
           setRevealedOriginalId(null);
           return;
         }
+        if (!reviewMode && revealedRefId !== null) {
+          setRevealedRefId(null);
+          return;
+        }
         if (activeId !== null) {
           activate(null);
         }
@@ -1146,6 +1189,7 @@ export function ArticleReader({
     dismissLookup,
     reviewMode,
     revealedOriginalId,
+    revealedRefId,
   ]);
 
   // Global Tab / Enter when nothing is active selects first untranslated sentence
@@ -1207,9 +1251,15 @@ export function ArticleReader({
       }
       if (reviewMode) return false;
 
+      const isRefKey = e.code === 'KeyT' || e.key.toLowerCase() === 't';
       const isMergeKey = e.code === 'KeyM' || e.key.toLowerCase() === 'm';
       const isSplitKey = e.code === 'KeyS' || e.key.toLowerCase() === 's';
       const isUndoKey = e.code === 'KeyZ' || e.key.toLowerCase() === 'z';
+      if (isRefKey && (referenceTranslations?.[activeId] ?? '').trim().length > 0) {
+        e.preventDefault();
+        setRevealedRefId((prev) => (prev === activeId ? null : activeId));
+        return true;
+      }
       if (isUndoKey && canUndoStructure) {
         e.preventDefault();
         setSplitPreview(null);
@@ -1242,6 +1292,7 @@ export function ArticleReader({
       onMergeSentence,
       onUndoSentenceEdit,
       paragraphs,
+      referenceTranslations,
       reviewMode,
       structureBusy,
     ],
@@ -1291,6 +1342,11 @@ export function ArticleReader({
         setRevealedOriginalId(null);
         return;
       }
+      if (!reviewMode && revealedRefId !== null) {
+        e.stopPropagation();
+        setRevealedRefId(null);
+        return;
+      }
       activate(null);
     }
   };
@@ -1300,7 +1356,9 @@ export function ArticleReader({
       ref={articleRef}
       className={`article-body${activeSentence !== null ? ' has-active' : ''}${
         splitMode && !reviewMode ? ' is-splitting' : ''
-      }${reviewMode ? ' is-review' : ''}`}
+      }${reviewMode ? ' is-review' : ''}${
+        !reviewMode && isAllTranslated ? ' is-all-translated' : ''
+      }`}
     >
       {paragraphs.map((para, pIdx) => {
         if (isContinuous) {
@@ -1363,71 +1421,102 @@ export function ArticleReader({
                 aria-hidden={!isDrawerOpen}
               >
                 <div className="para-drawer-inner">
-                  <div className="para-drawer-shell">
-                    <form
-                      className="editor-form"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        if (isDrawerOpen && activeSentence) {
-                          moveSentence(activeSentence.id, 1);
-                        }
-                      }}
-                    >
-                      <label
-                        className="visually-hidden"
-                        htmlFor={`para-editor-${pIdx}`}
-                      >
-                        第 {pIdx + 1} 段译文输入
-                      </label>
-                      <textarea
-                        ref={(el) => {
-                          if (el) {
-                            paraTextareasRef.current.set(pIdx, el);
-                          } else {
-                            paraTextareasRef.current.delete(pIdx);
-                          }
-                        }}
-                        id={`para-editor-${pIdx}`}
-                        className="editor-textarea"
-                        lang="zh-CN"
-                        rows={1}
-                        readOnly={!isDrawerOpen}
-                        tabIndex={isDrawerOpen ? 0 : -1}
-                        value={drawerValue}
-                        onFocus={() => {
-                          isEditorFocusedRef.current = true;
-                        }}
-                        onBlur={() => {
-                          isEditorFocusedRef.current = false;
-                        }}
-                        onChange={(e) => {
-                          dismissLookup();
-                          syncTextareaHeightFallback(e.currentTarget);
+                  <div className="para-drawer-stack">
+                    <div className="para-drawer-shell">
+                      <form
+                        className="editor-form"
+                        onSubmit={(e) => {
+                          e.preventDefault();
                           if (isDrawerOpen && activeSentence) {
-                            onTranslationChange(activeSentence.id, e.target.value);
+                            moveSentence(activeSentence.id, 1);
                           }
                         }}
-                        onKeyDown={(e) =>
-                          handleEditorKeyDown(
-                            e,
-                            isDrawerOpen && activeSentence ? activeSentence.id : null,
-                          )
-                        }
-                      />
-                      <button
-                        type="submit"
-                        className="visually-hidden"
-                        tabIndex={-1}
                       >
-                        下一句
-                      </button>
-                    </form>
+                        <label
+                          className="visually-hidden"
+                          htmlFor={`para-editor-${pIdx}`}
+                        >
+                          第 {pIdx + 1} 段译文输入
+                        </label>
+                        <textarea
+                          ref={(el) => {
+                            if (el) {
+                              paraTextareasRef.current.set(pIdx, el);
+                            } else {
+                              paraTextareasRef.current.delete(pIdx);
+                            }
+                          }}
+                          id={`para-editor-${pIdx}`}
+                          className="editor-textarea"
+                          lang="zh-CN"
+                          rows={1}
+                          readOnly={!isDrawerOpen}
+                          tabIndex={isDrawerOpen ? 0 : -1}
+                          value={drawerValue}
+                          onFocus={() => {
+                            isEditorFocusedRef.current = true;
+                          }}
+                          onBlur={() => {
+                            isEditorFocusedRef.current = false;
+                          }}
+                          onChange={(e) => {
+                            dismissLookup();
+                            syncTextareaHeightFallback(e.currentTarget);
+                            if (isDrawerOpen && activeSentence) {
+                              onTranslationChange(activeSentence.id, e.target.value);
+                            }
+                          }}
+                          onKeyDown={(e) =>
+                            handleEditorKeyDown(
+                              e,
+                              isDrawerOpen && activeSentence ? activeSentence.id : null,
+                            )
+                          }
+                        />
+                        <button
+                          type="submit"
+                          className="visually-hidden"
+                          tabIndex={-1}
+                        >
+                          下一句
+                        </button>
+                      </form>
+                    </div>
+                    {isDrawerOpen &&
+                    activeSentence &&
+                    (referenceTranslations?.[activeSentence.id] ?? '').trim().length >
+                      0 ? (
+                      <div
+                        className={`reference-slip-collapse is-drawer${
+                          revealedRefId === activeSentence.id ? ' is-open' : ''
+                        }`}
+                        aria-hidden={revealedRefId !== activeSentence.id}
+                      >
+                        <div className="reference-slip-inner">
+                          <div className="reference-slip">
+                            <p className="reference-slip-text" lang="zh-CN">
+                              {referenceTranslations?.[activeSentence.id]}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    ) : null}
                     {isDrawerOpen && activeSentence ? (
                       <SentenceEditActions
                         canMerge={canMergeSentence(paragraphs, activeSentence.id)}
                         canUndo={canUndoStructure}
+                        hasReference={
+                          (referenceTranslations?.[activeSentence.id] ?? '').trim()
+                            .length > 0
+                        }
+                        referenceRevealed={revealedRefId === activeSentence.id}
                         splitting={splitMode}
                         disabled={structureBusy}
+                        onToggleReference={() =>
+                          setRevealedRefId((prev) =>
+                            prev === activeSentence.id ? null : activeSentence.id,
+                          )
+                        }
                         onMerge={() => {
                           setSplitPreview(null);
                           setSplitArmedScope(null);
@@ -1456,21 +1545,34 @@ export function ArticleReader({
               const indexed = sentenceById.get(sentence.id);
               const sentenceNum = (indexed?.index ?? 0) + 1;
               const isActive = activeId === sentence.id;
-              const reviewable = isReviewableSentence(translations, sentence.id);
+              const reviewPrompt = getReviewPrompt(
+                translations,
+                sentence.id,
+                referenceTranslations,
+              );
+              const reviewable = reviewPrompt !== null;
               const promptText = reviewMode
-                ? reviewable
-                  ? (translations[sentence.id] ?? '')
-                  : sentence.text
+                ? (reviewPrompt ?? sentence.text)
                 : sentence.text;
               const rawVal = reviewMode
                 ? (backTranslations[sentence.id] ?? '')
                 : (translations[sentence.id] ?? '');
               const hasText = rawVal.trim().length > 0;
+              const refText = (referenceTranslations?.[sentence.id] ?? '').trim();
+              const hasRef = refText.length > 0;
+              const showPassiveRef =
+                !reviewMode &&
+                !isActive &&
+                !hasText &&
+                hasRef &&
+                visibility === 'bilingual';
               const slotVisible = reviewMode
                 ? reviewable && (isActive || (hasText && visibility === 'bilingual'))
                 : isActive || (hasText && visibility === 'bilingual');
               const originalRevealed =
                 reviewMode && isActive && revealedOriginalId === sentence.id;
+              const refRevealed =
+                !reviewMode && isActive && hasRef && revealedRefId === sentence.id;
 
               const blockClasses = [
                 'sentence-block',
@@ -1483,7 +1585,11 @@ export function ArticleReader({
                 .join(' ');
 
               return (
-                <div className={blockClasses} key={sentence.id}>
+                <div
+                  className={`sentence-slot${isActive ? ' is-active' : ''}`}
+                  key={sentence.id}
+                >
+                  <div className={blockClasses}>
                   <div
                     className="sentence-trigger"
                     tabIndex={reviewMode && !reviewable ? -1 : 0}
@@ -1584,9 +1690,46 @@ export function ArticleReader({
                           下一句
                         </button>
                       </form>
-                      {originalRevealed ? (
+                    </div>
+                  </div>
+
+                  {showPassiveRef ? (
+                    <p
+                      className="reference-preview-text"
+                      lang="zh-CN"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        activate(sentence.id, false);
+                      }}
+                    >
+                      {refText}
+                    </p>
+                  ) : null}
+                  </div>
+
+                  {isActive && !reviewMode && hasRef ? (
+                    <div
+                      className={`reference-slip-collapse${refRevealed ? ' is-open' : ''}`}
+                      aria-hidden={!refRevealed}
+                    >
+                      <div className="reference-slip-inner">
+                        <div className="reference-slip">
+                          <p className="reference-slip-text" lang="zh-CN">
+                            {refText}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {isActive && reviewMode && reviewable ? (
+                    <div
+                      className={`reference-slip-collapse${originalRevealed ? ' is-open' : ''}`}
+                      aria-hidden={!originalRevealed}
+                    >
+                      <div className="reference-slip-inner">
                         <div
-                          className="review-original"
+                          className="reference-slip"
                           onMouseDown={handleSentenceMouseDown}
                           onMouseUp={handleSentenceMouseUp}
                           onClick={(e) => {
@@ -1604,14 +1747,13 @@ export function ArticleReader({
                             }
                           }}
                         >
-                          <div className="writing-rule is-static" aria-hidden="true" />
-                          <p className="review-original-text" lang="en">
+                          <p className="reference-slip-text is-en" lang="en">
                             {sentence.text}
                           </p>
                         </div>
-                      ) : null}
+                      </div>
                     </div>
-                  </div>
+                  ) : null}
 
                   {isActive && reviewMode && reviewable ? (
                     <SentenceReviewActions
@@ -1628,8 +1770,15 @@ export function ArticleReader({
                     <SentenceEditActions
                       canMerge={canMergeSentence(paragraphs, sentence.id)}
                       canUndo={canUndoStructure}
+                      hasReference={hasRef}
+                      referenceRevealed={refRevealed}
                       splitting={splitMode}
                       disabled={structureBusy}
+                      onToggleReference={() =>
+                        setRevealedRefId((prev) =>
+                          prev === sentence.id ? null : sentence.id,
+                        )
+                      }
                       onMerge={() => {
                         setSplitPreview(null);
                         setSplitArmedScope(null);

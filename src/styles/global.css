@@ -334,6 +334,25 @@ body.is-focusing .article-header {
   font-feature-settings: "kern" 1, "liga" 1;
 }
 
+.article-title.is-cjk {
+  font-family: var(--font-sans);
+  font-size: clamp(1.3rem, 3.6vw, 1.72rem);
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.article-subtitle {
+  margin: 6px 0 0;
+  font-family: var(--font-sans);
+  font-size: 0.9375rem;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--ink-muted);
+}
+
 /* =========================================================
    5. Serene Paper Skeleton Loader
    ========================================================= */

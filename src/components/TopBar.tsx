@@ -217,6 +217,7 @@ export function TopBar({
   const [isScrolled, setIsScrolled] = useState(false);
   const [isTicking, setIsTicking] = useState(false);
   const prevProgressRef = useRef<{ translated: number; total: number } | null>(null);
+  const viewPopoverId = useId();
   const themePopoverId = useId();
 
   const progressCompleted = reviewMode ? reviewedCount : translatedCount;
@@ -391,20 +392,6 @@ export function TopBar({
           </div>
 
           <div className="controls" role="toolbar" aria-label="视图与主题控制">
-            <SegmentedControl
-              ariaLabel="排版形态"
-              options={LAYOUT_OPTIONS}
-              value={layout}
-              onChange={onLayoutChange}
-            />
-
-            <SegmentedControl
-              ariaLabel="译文显示"
-              options={VISIBILITY_OPTIONS}
-              value={visibility}
-              onChange={onVisibilityChange}
-            />
-
             {canReview || reviewMode ? (
               <button
                 type="button"
@@ -420,6 +407,58 @@ export function TopBar({
             ) : null}
 
             <div className="icon-pills-group">
+              <button
+                type="button"
+                className="icon-pill"
+                popoverTarget={viewPopoverId}
+                title="排版与译文显示"
+                aria-label="排版与译文显示"
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <line x1="4" y1="8" x2="20" y2="8" />
+                  <line x1="4" y1="16" x2="20" y2="16" />
+                  <circle cx="9" cy="8" r="2.2" fill="var(--pill-trough)" />
+                  <circle cx="15" cy="16" r="2.2" fill="var(--pill-trough)" />
+                </svg>
+              </button>
+
+              <div
+                id={viewPopoverId}
+                popover="auto"
+                className="theme-popover view-popover"
+                role="group"
+                aria-label="排版与译文显示"
+              >
+                <div className="view-popover-row">
+                  <span className="view-popover-label">排版</span>
+                  <SegmentedControl
+                    ariaLabel="排版形态"
+                    options={LAYOUT_OPTIONS}
+                    value={layout}
+                    onChange={onLayoutChange}
+                  />
+                </div>
+                <div className="view-popover-row">
+                  <span className="view-popover-label">译文</span>
+                  <SegmentedControl
+                    ariaLabel="译文显示"
+                    options={VISIBILITY_OPTIONS}
+                    value={visibility}
+                    onChange={onVisibilityChange}
+                  />
+                </div>
+              </div>
+
               <button
                 type="button"
                 className="icon-pill"

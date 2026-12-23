@@ -26,7 +26,10 @@ import {
 import type { LibraryTab } from './components/LibrarySheet.tsx';
 import { getIsMac, TopBar } from './components/TopBar.tsx';
 import type { LayoutMode, VisibilityMode } from './components/TopBar.tsx';
-import { collectSentenceIds, countReviewStats } from './lib/reviewMode.ts';
+import {
+  collectSentenceIds,
+  countReviewStats,
+} from './lib/reviewMode.ts';
 import type {
   Article,
   ArticleSentence,
@@ -35,9 +38,26 @@ import type {
   SentenceEditRequest,
 } from './types/article.ts';
 
+function splitDisplayTitle(title: string): { main: string; subtitle: string | null } {
+  const normalized = title.replace(
+    /\b(Text|Part|Unit|Section|Chapter|Vol|No\.?)\s+(\d+)/gi,
+    '$1\u00A0$2',
+  );
+  if (HAS_CJK_RE.test(normalized)) {
+    const match = normalized.match(/^(.+?)\s*[（(]([^）)]+)[）)]\s*$/);
+    if (match && match[1].trim() && match[2].trim()) {
+      return { main: match[1].trim(), subtitle: match[2].trim() };
+    }
+  }
+  return { main: normalized, subtitle: null };
+}
+
+const HAS_CJK_RE = /[\u4e00-\u9fff]/;
+
 interface StructureUndoSnapshot {
   paragraphs: ArticleSentence[][];
   translations: Record<string, string>;
+  referenceTranslations?: Record<string, string>;
   backTranslations: Record<string, string>;
   activeId: string;
 }
@@ -55,6 +75,9 @@ function cloneStructureSnapshot(
       paragraph.map((sentence) => ({ id: sentence.id, text: sentence.text })),
     ),
     translations: { ...translations },
+    ...(article.referenceTranslations
+      ? { referenceTranslations: { ...article.referenceTranslations } }
+      : {}),
     backTranslations: { ...backTranslations },
     activeId,
   };
@@ -268,7 +291,12 @@ export function App() {
 
   const { reviewableCount, reviewedCount } = useMemo(() => {
     if (!article) return { reviewableCount: 0, reviewedCount: 0 };
-    return countReviewStats(article.paragraphs, translations, backTranslations);
+    return countReviewStats(
+      article.paragraphs,
+      translations,
+      backTranslations,
+      article.referenceTranslations,
+    );
   }, [article, translations, backTranslations]);
 
   const reviewModeActive = reviewMode && reviewableCount > 0;
@@ -1066,6 +1094,7 @@ export function App() {
         action: 'restore',
         paragraphs: snapshot.paragraphs,
         translations: snapshot.translations,
+        referenceTranslations: snapshot.referenceTranslations,
         backTranslations: snapshot.backTranslations,
         activeId: snapshot.activeId,
       },
@@ -1575,14 +1604,34 @@ export function App() {
           <>
             <div className="article-stage" key={article.id}>
               <div className="article-header">
-                <h1 className="article-title" lang="en">{article.title}</h1>
+                {(() => {
+                  const hasCjk = HAS_CJK_RE.test(article.title);
+                  const { main, subtitle } = splitDisplayTitle(article.title);
+                  return (
+                    <>
+                      <h1
+                        className={`article-title${hasCjk ? ' is-cjk' : ''}`}
+                        lang={hasCjk ? 'zh-CN' : 'en'}
+                      >
+                        {main}
+                      </h1>
+                      {subtitle ? (
+                        <p className="article-subtitle" lang="zh-CN">
+                          {subtitle}
+                        </p>
+                      ) : null}
+                    </>
+                  );
+                })()}
               </div>
 
               <ArticleReader
                 articleId={article.id}
                 paragraphs={article.paragraphs}
                 translations={translations}
+                referenceTranslations={article.referenceTranslations}
                 backTranslations={backTranslations}
+                isAllTranslated={isArticleComplete}
                 reviewMode={reviewModeActive}
                 layout={layout}
                 visibility={visibility}
