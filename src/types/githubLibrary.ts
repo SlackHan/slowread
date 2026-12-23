@@ -29,6 +29,7 @@ export interface GithubLibraryIndexResponse {
 
 export interface GithubLibraryImportRequest {
   id: string;
+  repo: string;
   updatedAt?: string;
 }
 
@@ -38,6 +39,7 @@ export interface GithubLibraryImportResponse {
 
 export interface GithubLibraryUpdateRequest {
   id: string;
+  repo: string;
   updatedAt?: string;
 }
 

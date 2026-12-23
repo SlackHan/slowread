@@ -18,6 +18,27 @@ function sendJson(res: ServerResponse, statusCode: number, body: unknown): void 
   res.end(payload);
 }
 
+function redactSecret(text: string, secret: string | undefined): string {
+  if (!secret) return text;
+  return text.split(secret).join('[redacted]');
+}
+
+function redactUnknown(value: unknown, secret: string | undefined): unknown {
+  if (!secret) return value;
+  if (typeof value === 'string') return redactSecret(value, secret);
+  if (value instanceof Error) {
+    const copy = new Error(redactSecret(value.message, secret));
+    copy.name = value.name;
+    if (value.stack) copy.stack = redactSecret(value.stack, secret);
+    return copy;
+  }
+  try {
+    return redactSecret(JSON.stringify(value), secret);
+  } catch {
+    return '[unserializable error]';
+  }
+}
+
 function asJsonObject(value: unknown): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new StorageError('Request body must be a JSON object', 400);
@@ -138,9 +159,14 @@ export function createApiHandler(
           sendJson(res, 400, { error: '文章 ID 无效' });
           return true;
         }
+        if (typeof body.repo !== 'string') {
+          sendJson(res, 400, { error: '仓库名格式无效，请使用 owner/repo' });
+          return true;
+        }
         const article = await githubLibrary.importArticle(
           body.id,
           typeof body.updatedAt === 'string' ? body.updatedAt : undefined,
+          body.repo,
         );
         sendJson(res, 201, { article });
         return true;
@@ -157,9 +183,14 @@ export function createApiHandler(
           sendJson(res, 400, { error: '文章 ID 无效' });
           return true;
         }
+        if (typeof body.repo !== 'string') {
+          sendJson(res, 400, { error: '仓库名格式无效，请使用 owner/repo' });
+          return true;
+        }
         const article = await githubLibrary.updateArticle(
           body.id,
           typeof body.updatedAt === 'string' ? body.updatedAt : undefined,
+          body.repo,
         );
         sendJson(res, 200, { article });
         return true;
@@ -295,7 +326,8 @@ export function createApiHandler(
         sendJson(res, 400, { error: 'Malformed URL' });
         return true;
       }
-      console.error('[api] unexpected error');
+      const token = await githubLibrary.peekStoredToken().catch(() => undefined);
+      console.error('[api] unexpected error:', redactUnknown(err, token));
       sendJson(res, 500, { error: 'Internal server error' });
       return true;
     }

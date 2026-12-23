@@ -25,6 +25,7 @@ interface LibrarySheetProps {
   onDeleteArticle: (id: string) => Promise<void>;
   onGithubImported: (article: Article) => Promise<void> | void;
   onGithubBeforeUpdate: (localArticleId: string) => Promise<void> | void;
+  onGithubUpdateFailed: (localArticleId: string) => Promise<void> | void;
   onGithubUpdated: (article: Article) => Promise<void> | void;
 }
 
@@ -189,6 +190,7 @@ export function LibrarySheet({
   onDeleteArticle,
   onGithubImported,
   onGithubBeforeUpdate,
+  onGithubUpdateFailed,
   onGithubUpdated,
 }: LibrarySheetProps) {
   const idPrefix = useId();
@@ -619,6 +621,7 @@ export function LibrarySheet({
             articles={articles}
             onImported={onGithubImported}
             onBeforeUpdate={onGithubBeforeUpdate}
+            onUpdateFailed={onGithubUpdateFailed}
             onUpdated={onGithubUpdated}
           />
         ) : (

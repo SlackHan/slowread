@@ -36,6 +36,27 @@ export function isSafeGithubLibraryRepo(repo: string): boolean {
   return true;
 }
 
+export function normalizeGithubLibraryRepo(repo: string): string {
+  return repo.trim().toLowerCase();
+}
+
+export function githubLibraryReposEqual(left: string, right: string): boolean {
+  return normalizeGithubLibraryRepo(left) === normalizeGithubLibraryRepo(right);
+}
+
+export function parseSafeHttpUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !value.trim()) return undefined;
+  try {
+    const parsed = new URL(value.trim());
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
 export function isSafeGithubLibraryRemoteId(id: string): boolean {
   return GITHUB_LIBRARY_REMOTE_ID_RE.test(id);
 }
@@ -190,8 +211,9 @@ export function parseRemoteLibraryArticle(
     sentences,
   };
 
-  if (typeof record.url === 'string' && record.url.trim()) {
-    article.url = record.url.trim();
+  const safeUrl = parseSafeHttpUrl(record.url);
+  if (safeUrl) {
+    article.url = safeUrl;
   }
   if (typeof record.year === 'number' && Number.isFinite(record.year)) {
     article.year = record.year;
@@ -301,7 +323,7 @@ export function findImportedSummary(
     const meta = article.remoteSource;
     if (!meta || meta.provider !== 'github') return false;
     if (meta.remoteId !== remoteId) return false;
-    if (repo && meta.repo !== repo) return false;
+    if (repo && !githubLibraryReposEqual(meta.repo, repo)) return false;
     return true;
   });
 }
@@ -361,8 +383,9 @@ export function parseRemoteSourceMeta(value: unknown): RemoteSourceMeta | undefi
   if (typeof record.source === 'string' && record.source.trim()) {
     meta.source = record.source.trim();
   }
-  if (typeof record.url === 'string' && record.url.trim()) {
-    meta.url = record.url.trim();
+  const safeUrl = parseSafeHttpUrl(record.url);
+  if (safeUrl) {
+    meta.url = safeUrl;
   }
   if (isGithubLibraryCategory(record.category)) {
     meta.category = record.category;

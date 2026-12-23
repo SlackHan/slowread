@@ -63,8 +63,16 @@ describe('GithubLibrary', () => {
       expect(mode).toBe(0o600);
     }
 
-    const kept = await library.updateConfig({ repo: 'Other/library' });
-    expect(kept).toEqual({ repo: 'Other/library', hasToken: true });
+    const sameRepoDifferentCase = await library.updateConfig({
+      repo: 'slackhan/slowread-library',
+    });
+    expect(sameRepoDifferentCase).toEqual({
+      repo: 'slackhan/slowread-library',
+      hasToken: true,
+    });
+
+    const switched = await library.updateConfig({ repo: 'Other/library' });
+    expect(switched).toEqual({ repo: 'Other/library', hasToken: false });
 
     const cleared = await library.updateConfig({
       repo: 'Other/library',
@@ -123,7 +131,11 @@ describe('GithubLibrary', () => {
 
     fetchImpl.mockResolvedValueOnce(jsonResponse(404, { message: TOKEN }));
     try {
-      await library.importArticle('exam-2025-english1-text1', '2026-12-23');
+      await library.importArticle(
+        'exam-2025-english1-text1',
+        '2026-12-23',
+        'SlackHan/slowread-library',
+      );
       throw new Error('expected article 404');
     } catch (err) {
       expect((err as GithubLibraryError).statusCode).toBe(404);
@@ -208,6 +220,7 @@ describe('GithubLibrary', () => {
     const imported = await library.importArticle(
       'exam-2025-english1-text1',
       '2026-12-23',
+      'SlackHan/slowread-library',
     );
     expect(imported.translations['p0-s0']).toBe('你好，世界。');
     expect(imported.remoteSource?.remoteId).toBe('exam-2025-english1-text1');
@@ -217,7 +230,13 @@ describe('GithubLibrary', () => {
       'p0-s1': 'Second sentence.',
     });
 
-    await expect(library.importArticle('exam-2025-english1-text1')).rejects.toMatchObject({
+    await expect(
+      library.importArticle(
+        'exam-2025-english1-text1',
+        undefined,
+        'SlackHan/slowread-library',
+      ),
+    ).rejects.toMatchObject({
       statusCode: 409,
     });
 
@@ -240,6 +259,7 @@ describe('GithubLibrary', () => {
     const updated = await library.updateArticle(
       'exam-2025-english1-text1',
       '2026-12-24',
+      'SlackHan/slowread-library',
     );
     expect(updated.title).toBe('2025 Text 1 revised');
     expect(updated.translations['p0-s1']).toBe('第二句已改。');
@@ -273,8 +293,16 @@ describe('GithubLibrary', () => {
       return jsonResponse(404, {});
     });
 
-    const first = library.importArticle('exam-2025-english1-text1', '2026-12-23');
-    const second = library.importArticle('exam-2025-english1-text1', '2026-12-23');
+    const first = library.importArticle(
+      'exam-2025-english1-text1',
+      '2026-12-23',
+      'SlackHan/slowread-library',
+    );
+    const second = library.importArticle(
+      'exam-2025-english1-text1',
+      '2026-12-23',
+      'SlackHan/slowread-library',
+    );
     release?.();
 
     const results = await Promise.allSettled([first, second]);
@@ -290,5 +318,75 @@ describe('GithubLibrary', () => {
       (item) => item.remoteSource?.remoteId === 'exam-2025-english1-text1',
     );
     expect(imported).toHaveLength(1);
+  });
+
+  it('rejects mismatched repos, ignores invalid updatedAt, and maps 403/504/update-404', async () => {
+    await library.updateConfig({
+      repo: 'SlackHan/slowread-library',
+      token: TOKEN,
+    });
+
+    await expect(
+      library.importArticle('exam-2025-english1-text1', '2026-12-23', 'Other/library'),
+    ).rejects.toMatchObject({ statusCode: 409 });
+
+    fetchImpl.mockImplementation(async (url: string) => {
+      if (String(url).endsWith('/index.json')) {
+        return jsonResponse(200, [
+          {
+            id: 'exam-2025-english1-text1',
+            title: '2025 Text 1',
+            source: '考研英语一',
+            category: 'exam',
+            sentence_count: 1,
+            updated_at: '2026-12-23',
+          },
+        ]);
+      }
+      if (String(url).endsWith('/articles/exam-2025-english1-text1.json')) {
+        return jsonResponse(200, {
+          id: 'exam-2025-english1-text1',
+          title: '2025 Text 1',
+          source: '考研英语一',
+          category: 'exam',
+          sentences: [{ en: 'Hello world.', zh: '你好，世界。' }],
+        });
+      }
+      return jsonResponse(404, {});
+    });
+
+    const imported = await library.importArticle(
+      'exam-2025-english1-text1',
+      'not-a-date',
+      'SlackHan/slowread-library',
+    );
+    expect(imported.remoteSource?.updatedAt).toBe('2026-12-23');
+
+    await expect(
+      library.updateArticle('missing-article', '2026-12-24', 'SlackHan/slowread-library'),
+    ).rejects.toMatchObject({
+      statusCode: 404,
+      message: expect.stringContaining('本地尚未导入'),
+    });
+
+    fetchImpl.mockResolvedValueOnce(jsonResponse(403, { message: TOKEN }));
+    await expect(library.fetchIndex()).rejects.toMatchObject({
+      statusCode: 403,
+      message: expect.stringContaining('拒绝访问'),
+    });
+
+    fetchImpl.mockImplementationOnce(
+      (_url: string, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            const abortError = new Error('aborted');
+            abortError.name = 'AbortError';
+            reject(abortError);
+          });
+        }),
+    );
+    await expect(library.fetchIndex()).rejects.toMatchObject({
+      statusCode: 504,
+    });
   });
 });

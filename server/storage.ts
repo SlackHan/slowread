@@ -117,6 +117,25 @@ function isNodeError(err: unknown, code: string): boolean {
   );
 }
 
+export async function renameWithRetry(from: string, to: string): Promise<void> {
+  const delays = [40, 100, 200];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await rename(from, to);
+      return;
+    } catch (err) {
+      const retryable =
+        isNodeError(err, 'EPERM') ||
+        isNodeError(err, 'EBUSY') ||
+        isNodeError(err, 'EACCES');
+      if (!retryable || attempt >= delays.length) {
+        throw err;
+      }
+      await new Promise((r) => setTimeout(r, delays[attempt]));
+    }
+  }
+}
+
 export class ArticleStorage {
   readonly articlesDir: string;
   readonly sampleFilePath: string;
@@ -193,22 +212,7 @@ export class ArticleStorage {
   }
 
   private async renameWithRetry(from: string, to: string): Promise<void> {
-    const delays = [40, 100, 200];
-    for (let attempt = 0; ; attempt++) {
-      try {
-        await rename(from, to);
-        return;
-      } catch (err) {
-        const retryable =
-          isNodeError(err, 'EPERM') ||
-          isNodeError(err, 'EBUSY') ||
-          isNodeError(err, 'EACCES');
-        if (!retryable || attempt >= delays.length) {
-          throw err;
-        }
-        await new Promise((r) => setTimeout(r, delays[attempt]));
-      }
-    }
+    await renameWithRetry(from, to);
   }
 
   private withArticleLock<T>(id: string, task: () => Promise<T>): Promise<T> {
@@ -560,7 +564,11 @@ export class ArticleStorage {
     const summaries = await this.listArticles();
     for (const summary of summaries) {
       const meta = summary.remoteSource;
-      if (meta?.provider === 'github' && meta.repo === repo && meta.remoteId === remoteId) {
+      if (
+        meta?.provider === 'github' &&
+        meta.repo.toLowerCase() === repo.toLowerCase() &&
+        meta.remoteId === remoteId
+      ) {
         return this.getArticle(summary.id);
       }
     }

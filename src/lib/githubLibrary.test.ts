@@ -86,6 +86,9 @@ describe('githubLibrary helpers', () => {
       'local-1',
     );
     expect(findImportedSummary(articles, 'exam-2025-english1-text1', 'Other/repo')).toBeUndefined();
+    expect(
+      findImportedSummary(articles, 'exam-2025-english1-text1', 'slackhan/slowread-library')?.id,
+    ).toBe('local-1');
 
     const annotated = annotateGithubLibraryItems(
       parseGithubLibraryIndex(validIndex),

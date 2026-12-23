@@ -1,11 +1,13 @@
 import { randomBytes } from 'node:crypto';
-import { chmod, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import {
   convertRemoteArticleToLocal,
+  githubLibraryReposEqual,
   isSafeGithubLibraryRemoteId,
   isSafeGithubLibraryRepo,
   parseGithubLibraryIndex,
+  parseLibraryTimestamp,
   parseRemoteLibraryArticle,
 } from '../src/lib/githubLibrary.ts';
 import type { Article } from '../src/types/article.ts';
@@ -15,10 +17,11 @@ import {
   type GithubLibraryConfigUpdate,
   type GithubLibraryIndexItem,
 } from '../src/types/githubLibrary.ts';
-import { ARTICLE_ID_RE, ArticleStorage } from './storage.ts';
+import { ARTICLE_ID_RE, ArticleStorage, renameWithRetry } from './storage.ts';
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 const CONFIG_FILE_MODE = 0o600;
+const MAX_REMOTE_BYTES = 5 * 1024 * 1024;
 
 export class GithubLibraryError extends Error {
   readonly statusCode: number;
@@ -116,11 +119,12 @@ export class GithubLibrary {
         repo: input.repo.trim(),
       };
 
+      const repoChanged = !githubLibraryReposEqual(next.repo, current.repo);
       if (input.clearToken) {
         // Explicitly drop any previously stored token.
       } else if (typeof input.token === 'string' && input.token.trim()) {
         next.token = input.token.trim();
-      } else if (current.token) {
+      } else if (!repoChanged && current.token) {
         next.token = current.token;
       }
 
@@ -149,10 +153,15 @@ export class GithubLibrary {
     }
   }
 
-  async importArticle(remoteId: string, updatedAt?: string): Promise<Article> {
+  async importArticle(
+    remoteId: string,
+    updatedAt?: string,
+    repo?: string,
+  ): Promise<Article> {
     const id = this.validateRemoteId(remoteId);
     const config = await this.readStoredConfig();
-    return this.withRemoteLock(`${config.repo}:${id}`, async () => {
+    this.assertRepoMatches(config.repo, repo);
+    return this.withRemoteLock(`${config.repo.toLowerCase()}:${id}`, async () => {
       const existing = await this.storage.findArticleByRemoteSource(config.repo, id);
       if (existing) {
         throw new GithubLibraryError('该文章已导入', 409);
@@ -172,10 +181,15 @@ export class GithubLibrary {
     });
   }
 
-  async updateArticle(remoteId: string, updatedAt?: string): Promise<Article> {
+  async updateArticle(
+    remoteId: string,
+    updatedAt?: string,
+    repo?: string,
+  ): Promise<Article> {
     const id = this.validateRemoteId(remoteId);
     const config = await this.readStoredConfig();
-    return this.withRemoteLock(`${config.repo}:${id}`, async () => {
+    this.assertRepoMatches(config.repo, repo);
+    return this.withRemoteLock(`${config.repo.toLowerCase()}:${id}`, async () => {
       const existing = await this.storage.findArticleByRemoteSource(config.repo, id);
       if (!existing) {
         throw new GithubLibraryError('本地尚未导入该文章', 404);
@@ -201,12 +215,26 @@ export class GithubLibrary {
     return remoteId;
   }
 
+  private assertRepoMatches(configuredRepo: string, requestedRepo?: string): void {
+    if (typeof requestedRepo !== 'string' || !isSafeGithubLibraryRepo(requestedRepo.trim())) {
+      throw new GithubLibraryError('仓库名格式无效，请使用 owner/repo', 400);
+    }
+    if (!githubLibraryReposEqual(configuredRepo, requestedRepo)) {
+      throw new GithubLibraryError('当前保存的仓库与清单不一致，请重新拉取清单', 409);
+    }
+  }
+
+  async peekStoredToken(): Promise<string | undefined> {
+    const stored = await this.readStoredConfig();
+    return stored.token;
+  }
+
   private async resolveUpdatedAt(
     config: StoredGithubLibraryConfig,
     remoteId: string,
     provided?: string,
   ): Promise<string> {
-    if (typeof provided === 'string' && provided.trim()) {
+    if (typeof provided === 'string' && parseLibraryTimestamp(provided) !== null) {
       return provided.trim();
     }
     try {
@@ -300,7 +328,15 @@ export class GithubLibrary {
       throw new GithubLibraryError('读取 GitHub 文章库失败，请稍后重试', 502);
     }
 
+    const contentLength = Number(response.headers.get('content-length') ?? '');
+    if (Number.isFinite(contentLength) && contentLength > MAX_REMOTE_BYTES) {
+      throw new GithubLibraryError('GitHub 返回的内容过大', 502);
+    }
+
     const raw = await response.text();
+    if (raw.length > MAX_REMOTE_BYTES) {
+      throw new GithubLibraryError('GitHub 返回的内容过大', 502);
+    }
     try {
       return JSON.parse(raw) as unknown;
     } catch {
@@ -346,7 +382,7 @@ export class GithubLibrary {
     try {
       await writeFile(tmpPath, payload, { encoding: 'utf-8', mode: CONFIG_FILE_MODE });
       await this.chmodQuietly(tmpPath);
-      await rename(tmpPath, this.configPath);
+      await renameWithRetry(tmpPath, this.configPath);
       await this.chmodQuietly(this.configPath);
     } catch {
       await unlink(tmpPath).catch(() => {});

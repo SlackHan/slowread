@@ -21,10 +21,12 @@ interface GithubLibraryPanelProps {
   articles: ArticleSummary[];
   onImported: (article: Article) => Promise<void> | void;
   onBeforeUpdate: (localArticleId: string) => Promise<void> | void;
+  onUpdateFailed: (localArticleId: string) => Promise<void> | void;
   onUpdated: (article: Article) => Promise<void> | void;
 }
 
 interface ImportFailure {
+  id: string;
   title: string;
   error: string;
 }
@@ -42,6 +44,7 @@ export function GithubLibraryPanel({
   articles,
   onImported,
   onBeforeUpdate,
+  onUpdateFailed,
   onUpdated,
 }: GithubLibraryPanelProps) {
   const idPrefix = useId();
@@ -63,6 +66,7 @@ export function GithubLibraryPanel({
   const [importFailures, setImportFailures] = useState<ImportFailure[]>([]);
   const [importSuccessCount, setImportSuccessCount] = useState(0);
   const composingRef = useRef(false);
+  const configDirtyRef = useRef(false);
 
   const annotatedItems = useMemo(() => {
     if (!items) return null;
@@ -86,9 +90,11 @@ export function GithubLibraryPanel({
       .then((config) => {
         if (cancelled) return;
         const repo = config.repo || DEFAULT_GITHUB_LIBRARY_REPO;
-        setRepoInput(repo);
         setSavedRepo(repo);
         setHasToken(config.hasToken);
+        if (!configDirtyRef.current) {
+          setRepoInput(repo);
+        }
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -121,6 +127,12 @@ export function GithubLibraryPanel({
       setSavedRepo(saved.repo);
       setHasToken(saved.hasToken);
       setTokenInput('');
+      configDirtyRef.current = false;
+      if (loadedRepo && loadedRepo.toLowerCase() !== saved.repo.toLowerCase()) {
+        setItems(null);
+        setLoadedRepo(null);
+        setSelectedIds(new Set());
+      }
       setStatusMsg(saved.hasToken ? '已保存仓库与本地 token' : '已保存仓库设置');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '保存配置失败');
@@ -142,6 +154,7 @@ export function GithubLibraryPanel({
       setSavedRepo(saved.repo);
       setHasToken(saved.hasToken);
       setTokenInput('');
+      configDirtyRef.current = false;
       setStatusMsg('已清除本地 token');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '清除 token 失败');
@@ -175,6 +188,12 @@ export function GithubLibraryPanel({
       setSavedRepo(saved.repo);
       setHasToken(saved.hasToken);
       setTokenInput('');
+      configDirtyRef.current = false;
+      if (loadedRepo && loadedRepo.toLowerCase() !== saved.repo.toLowerCase()) {
+        setItems(null);
+        setLoadedRepo(null);
+        setSelectedIds(new Set());
+      }
       return true;
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '保存配置失败');
@@ -222,8 +241,12 @@ export function GithubLibraryPanel({
     });
   };
 
+  const listRepo = loadedRepo;
+  const listMatchesSavedRepo =
+    Boolean(listRepo) && listRepo!.toLowerCase() === savedRepo.toLowerCase();
+
   const handleImportSelected = async () => {
-    if (!annotatedItems || importBusy) return;
+    if (!annotatedItems || importBusy || !listRepo || !listMatchesSavedRepo) return;
     const queue = annotatedItems.filter(
       (item) => item.status === 'available' && selectedIds.has(item.id),
     );
@@ -240,11 +263,16 @@ export function GithubLibraryPanel({
       const item = queue[index];
       setImportProgress(`正在导入 ${index + 1} / ${queue.length}…`);
       try {
-        const article = await importGithubLibraryArticle(item.id, item.updated_at);
+        const article = await importGithubLibraryArticle(
+          item.id,
+          listRepo,
+          item.updated_at,
+        );
         succeeded += 1;
         await onImported(article);
       } catch (err) {
         failures.push({
+          id: item.id,
           title: item.title,
           error: err instanceof Error ? err.message : '导入失败',
         });
@@ -270,14 +298,24 @@ export function GithubLibraryPanel({
     setUpdatingId(item.id);
     setErrorMsg(null);
     try {
+      if (!listRepo || !listMatchesSavedRepo) {
+        throw new Error('当前保存的仓库与清单不一致，请重新拉取清单');
+      }
       if (item.localArticleId) {
         await onBeforeUpdate(item.localArticleId);
       }
-      const article = await updateGithubLibraryArticle(item.id, item.updated_at);
+      const article = await updateGithubLibraryArticle(
+        item.id,
+        listRepo,
+        item.updated_at,
+      );
       await onUpdated(article);
       setConfirmUpdateId(null);
       setStatusMsg(`已更新《${item.title}》`);
     } catch (err) {
+      if (item.localArticleId) {
+        await onUpdateFailed(item.localArticleId);
+      }
       setErrorMsg(err instanceof Error ? err.message : '更新失败');
     } finally {
       setUpdatingId(null);
@@ -299,7 +337,10 @@ export function GithubLibraryPanel({
             disabled={configBusy || importBusy}
             autoComplete="off"
             spellCheck={false}
-            onChange={(e) => setRepoInput(e.target.value)}
+            onChange={(e) => {
+              configDirtyRef.current = true;
+              setRepoInput(e.target.value);
+            }}
             onCompositionStart={() => {
               composingRef.current = true;
             }}
@@ -321,7 +362,10 @@ export function GithubLibraryPanel({
             disabled={configBusy || importBusy}
             autoComplete="off"
             placeholder={hasToken ? '已保存，留空则保持不变' : '粘贴 Fine-grained PAT'}
-            onChange={(e) => setTokenInput(e.target.value)}
+            onChange={(e) => {
+              configDirtyRef.current = true;
+              setTokenInput(e.target.value);
+            }}
             onCompositionStart={() => {
               composingRef.current = true;
             }}
@@ -436,7 +480,7 @@ export function GithubLibraryPanel({
             <button
               type="button"
               className="pill-primary"
-              disabled={importBusy || selectedIds.size === 0}
+              disabled={importBusy || selectedIds.size === 0 || !listMatchesSavedRepo}
               onClick={() => void handleImportSelected()}
             >
               {importBusy ? '正在导入…' : '导入所选'}
@@ -449,7 +493,7 @@ export function GithubLibraryPanel({
         <div className="github-library-summary" role="status">
           {importSuccessCount > 0 ? <p>成功导入 {importSuccessCount} 篇，可在文章列表中打开。</p> : null}
           {importFailures.map((failure) => (
-            <p className="import-error" key={`${failure.title}-${failure.error}`}>
+            <p className="import-error" key={failure.id}>
               {failure.title}：{failure.error}
             </p>
           ))}

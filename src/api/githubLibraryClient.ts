@@ -83,13 +83,14 @@ export async function fetchGithubLibraryIndex(): Promise<GithubLibraryIndexRespo
 
 export async function importGithubLibraryArticle(
   id: string,
+  repo: string,
   updatedAt?: string,
 ): Promise<Article> {
   const data = await requestGithubLibraryJson<{ article: Article }>(
     '/api/github-library/import',
     {
       method: 'POST',
-      body: JSON.stringify({ id, updatedAt }),
+      body: JSON.stringify({ id, repo, updatedAt }),
     },
   );
   return data.article;
@@ -97,13 +98,14 @@ export async function importGithubLibraryArticle(
 
 export async function updateGithubLibraryArticle(
   id: string,
+  repo: string,
   updatedAt?: string,
 ): Promise<Article> {
   const data = await requestGithubLibraryJson<{ article: Article }>(
     '/api/github-library/update',
     {
       method: 'POST',
-      body: JSON.stringify({ id, updatedAt }),
+      body: JSON.stringify({ id, repo, updatedAt }),
     },
   );
   return data.article;

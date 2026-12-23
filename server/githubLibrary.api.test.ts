@@ -160,7 +160,7 @@ describe('GitHub library API', () => {
     const badId = await fetch(`${baseUrl}/api/github-library/import`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: '../secret' }),
+      body: JSON.stringify({ id: '../secret', repo: 'SlackHan/slowread-library' }),
     });
     expect(badId.status).toBe(400);
 
@@ -169,6 +169,7 @@ describe('GitHub library API', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         id: 'press-guardian-mosaic',
+        repo: 'SlackHan/slowread-library',
         updatedAt: '2026-12-22',
       }),
     });
@@ -196,7 +197,10 @@ describe('GitHub library API', () => {
     const dupRes = await fetch(`${baseUrl}/api/github-library/import`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: 'press-guardian-mosaic' }),
+      body: JSON.stringify({
+        id: 'press-guardian-mosaic',
+        repo: 'SlackHan/slowread-library',
+      }),
     });
     expect(dupRes.status).toBe(409);
 
@@ -218,12 +222,33 @@ describe('GitHub library API', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         id: 'press-guardian-mosaic',
+        repo: 'SlackHan/slowread-library',
         updatedAt: '2026-12-24',
       }),
     });
     expect(updateRes.status).toBe(200);
     const updated = (await updateRes.json()) as { article: { title: string } };
     expect(updated.article.title).toBe('Mosaic revised');
+
+    const missingUpdate = await fetch(`${baseUrl}/api/github-library/update`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: 'missing-article',
+        repo: 'SlackHan/slowread-library',
+      }),
+    });
+    expect(missingUpdate.status).toBe(404);
+
+    const mismatchedRepo = await fetch(`${baseUrl}/api/github-library/import`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: 'press-guardian-mosaic',
+        repo: 'Other/library',
+      }),
+    });
+    expect(mismatchedRepo.status).toBe(409);
 
     fetchImpl.mockResolvedValueOnce(jsonResponse(401, { message: TOKEN }));
     const authRes = await fetch(`${baseUrl}/api/github-library/index`);
