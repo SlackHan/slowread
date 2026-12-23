@@ -58,7 +58,16 @@ function chineseAuthMessage(hasToken: boolean): string {
   return 'GitHub token 无效或已过期。请检查 Fine-grained PAT 是否仍有效，并确认已授予 Contents 只读权限。';
 }
 
-function chineseNotFoundMessage(): string {
+type GithubLibraryResourceKind = 'index' | 'article';
+
+function chineseNotFoundMessage(
+  kind: GithubLibraryResourceKind,
+  articleId?: string,
+): string {
+  if (kind === 'article') {
+    const file = articleId ? `articles/${articleId}.json` : 'articles/<id>.json';
+    return `未找到远程文章。请检查仓库中是否存在 ${file}，以及 token 是否具备 Contents 只读权限。`;
+  }
   return '未找到文章库。请检查仓库名是否正确、main 分支是否包含 index.json，以及 token 是否具备 Contents 只读权限。';
 }
 
@@ -68,6 +77,7 @@ export class GithubLibrary {
   private readonly fetchImpl: typeof fetch;
   private readonly timeoutMs: number;
   private writeChain: Promise<unknown> = Promise.resolve();
+  private remoteLocks = new Map<string, Promise<unknown>>();
 
   constructor(options: GithubLibraryOptions) {
     this.storage = options.storage;
@@ -127,6 +137,7 @@ export class GithubLibrary {
     const payload = await this.fetchGithubJson(
       config,
       `https://raw.githubusercontent.com/${config.repo}/main/index.json`,
+      'index',
     );
     try {
       return {
@@ -141,42 +152,46 @@ export class GithubLibrary {
   async importArticle(remoteId: string, updatedAt?: string): Promise<Article> {
     const id = this.validateRemoteId(remoteId);
     const config = await this.readStoredConfig();
-    const existing = await this.storage.findArticleByRemoteSource(config.repo, id);
-    if (existing) {
-      throw new GithubLibraryError('该文章已导入', 409);
-    }
+    return this.withRemoteLock(`${config.repo}:${id}`, async () => {
+      const existing = await this.storage.findArticleByRemoteSource(config.repo, id);
+      if (existing) {
+        throw new GithubLibraryError('该文章已导入', 409);
+      }
 
-    const remote = await this.fetchRemoteArticle(config, id);
-    const resolvedUpdatedAt = await this.resolveUpdatedAt(config, id, updatedAt);
-    const preferredId = ARTICLE_ID_RE.test(id) ? id : undefined;
-    const localId = await this.storage.allocateUniqueArticleId(remote.title, preferredId);
-    const article = convertRemoteArticleToLocal({
-      localId,
-      repo: config.repo,
-      remote,
-      updatedAt: resolvedUpdatedAt,
+      const remote = await this.fetchRemoteArticle(config, id);
+      const resolvedUpdatedAt = await this.resolveUpdatedAt(config, id, updatedAt);
+      const preferredId = ARTICLE_ID_RE.test(id) ? id : undefined;
+      const localId = await this.storage.allocateUniqueArticleId(remote.title, preferredId);
+      const article = convertRemoteArticleToLocal({
+        localId,
+        repo: config.repo,
+        remote,
+        updatedAt: resolvedUpdatedAt,
+      });
+      return this.storage.saveImportedArticle(article);
     });
-    return this.storage.saveImportedArticle(article);
   }
 
   async updateArticle(remoteId: string, updatedAt?: string): Promise<Article> {
     const id = this.validateRemoteId(remoteId);
     const config = await this.readStoredConfig();
-    const existing = await this.storage.findArticleByRemoteSource(config.repo, id);
-    if (!existing) {
-      throw new GithubLibraryError('本地尚未导入该文章', 404);
-    }
+    return this.withRemoteLock(`${config.repo}:${id}`, async () => {
+      const existing = await this.storage.findArticleByRemoteSource(config.repo, id);
+      if (!existing) {
+        throw new GithubLibraryError('本地尚未导入该文章', 404);
+      }
 
-    const remote = await this.fetchRemoteArticle(config, id);
-    const resolvedUpdatedAt = await this.resolveUpdatedAt(config, id, updatedAt);
-    const article = convertRemoteArticleToLocal({
-      localId: existing.id,
-      repo: config.repo,
-      remote,
-      updatedAt: resolvedUpdatedAt,
-      existing,
+      const remote = await this.fetchRemoteArticle(config, id);
+      const resolvedUpdatedAt = await this.resolveUpdatedAt(config, id, updatedAt);
+      const article = convertRemoteArticleToLocal({
+        localId: existing.id,
+        repo: config.repo,
+        remote,
+        updatedAt: resolvedUpdatedAt,
+        existing,
+      });
+      return this.storage.replaceImportedArticle(article);
     });
-    return this.storage.replaceImportedArticle(article);
   }
 
   private validateRemoteId(remoteId: string): string {
@@ -198,6 +213,7 @@ export class GithubLibrary {
       const payload = await this.fetchGithubJson(
         config,
         `https://raw.githubusercontent.com/${config.repo}/main/index.json`,
+        'index',
       );
       const items = parseGithubLibraryIndex(payload);
       const match = items.find((item) => item.id === remoteId);
@@ -212,6 +228,8 @@ export class GithubLibrary {
     const payload = await this.fetchGithubJson(
       config,
       `https://raw.githubusercontent.com/${config.repo}/main/articles/${remoteId}.json`,
+      'article',
+      remoteId,
     );
     try {
       return parseRemoteLibraryArticle(payload, remoteId);
@@ -223,6 +241,8 @@ export class GithubLibrary {
   private async fetchGithubJson(
     config: StoredGithubLibraryConfig,
     url: string,
+    kind: GithubLibraryResourceKind,
+    articleId?: string,
   ): Promise<unknown> {
     const headers: Record<string, string> = {
       Accept: 'application/json',
@@ -270,8 +290,9 @@ export class GithubLibrary {
       );
     }
     if (response.status === 404) {
+      const message = chineseNotFoundMessage(kind, articleId);
       throw new GithubLibraryError(
-        config.token ? chineseNotFoundMessage() : `${chineseNotFoundMessage()} 若仓库为私有，请先配置 token。`,
+        config.token ? message : `${message} 若仓库为私有，请先配置 token。`,
         404,
       );
     }
@@ -344,6 +365,20 @@ export class GithubLibrary {
   private withConfigLock<T>(task: () => Promise<T>): Promise<T> {
     const next = this.writeChain.catch(() => {}).then(task);
     this.writeChain = next.catch(() => {});
+    return next;
+  }
+
+  private withRemoteLock<T>(key: string, task: () => Promise<T>): Promise<T> {
+    const previous = this.remoteLocks.get(key) ?? Promise.resolve();
+    const next = previous.catch(() => {}).then(task);
+    const tracked: Promise<unknown> = next
+      .catch(() => {})
+      .finally(() => {
+        if (this.remoteLocks.get(key) === tracked) {
+          this.remoteLocks.delete(key);
+        }
+      });
+    this.remoteLocks.set(key, tracked);
     return next;
   }
 }

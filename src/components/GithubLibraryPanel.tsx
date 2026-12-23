@@ -11,6 +11,7 @@ import {
   annotateGithubLibraryItems,
   groupGithubLibraryItems,
   isSafeGithubLibraryRepo,
+  shouldPersistGithubLibraryConfigBeforeFetch,
 } from '../lib/githubLibrary.ts';
 import type { Article, ArticleSummary } from '../types/article.ts';
 import { DEFAULT_GITHUB_LIBRARY_REPO } from '../types/githubLibrary.ts';
@@ -19,6 +20,7 @@ import type { AnnotatedGithubLibraryItem } from '../lib/githubLibrary.ts';
 interface GithubLibraryPanelProps {
   articles: ArticleSummary[];
   onImported: (article: Article) => Promise<void> | void;
+  onBeforeUpdate: (localArticleId: string) => Promise<void> | void;
   onUpdated: (article: Article) => Promise<void> | void;
 }
 
@@ -39,10 +41,13 @@ function formatUpdatedAt(value: string): string {
 export function GithubLibraryPanel({
   articles,
   onImported,
+  onBeforeUpdate,
   onUpdated,
 }: GithubLibraryPanelProps) {
   const idPrefix = useId();
   const [repoInput, setRepoInput] = useState(DEFAULT_GITHUB_LIBRARY_REPO);
+  const [savedRepo, setSavedRepo] = useState(DEFAULT_GITHUB_LIBRARY_REPO);
+  const [loadedRepo, setLoadedRepo] = useState<string | null>(null);
   const [tokenInput, setTokenInput] = useState('');
   const [hasToken, setHasToken] = useState(false);
   const [configBusy, setConfigBusy] = useState(false);
@@ -61,8 +66,12 @@ export function GithubLibraryPanel({
 
   const annotatedItems = useMemo(() => {
     if (!items) return null;
-    return annotateGithubLibraryItems(items, articles, repoInput.trim());
-  }, [articles, items, repoInput]);
+    return annotateGithubLibraryItems(
+      items,
+      articles,
+      loadedRepo ?? savedRepo,
+    );
+  }, [articles, items, loadedRepo, savedRepo]);
 
   const groups = useMemo(
     () => (annotatedItems ? groupGithubLibraryItems(annotatedItems) : []),
@@ -76,7 +85,9 @@ export function GithubLibraryPanel({
     void getGithubLibraryConfig()
       .then((config) => {
         if (cancelled) return;
-        setRepoInput(config.repo || DEFAULT_GITHUB_LIBRARY_REPO);
+        const repo = config.repo || DEFAULT_GITHUB_LIBRARY_REPO;
+        setRepoInput(repo);
+        setSavedRepo(repo);
         setHasToken(config.hasToken);
       })
       .catch((err: unknown) => {
@@ -107,6 +118,7 @@ export function GithubLibraryPanel({
         token: tokenInput.trim() ? tokenInput.trim() : undefined,
       });
       setRepoInput(saved.repo);
+      setSavedRepo(saved.repo);
       setHasToken(saved.hasToken);
       setTokenInput('');
       setStatusMsg(saved.hasToken ? '已保存仓库与本地 token' : '已保存仓库设置');
@@ -127,6 +139,7 @@ export function GithubLibraryPanel({
     setErrorMsg(null);
     try {
       const saved = await saveGithubLibraryConfig({ repo, clearToken: true });
+      setSavedRepo(saved.repo);
       setHasToken(saved.hasToken);
       setTokenInput('');
       setStatusMsg('已清除本地 token');
@@ -134,6 +147,38 @@ export function GithubLibraryPanel({
       setErrorMsg(err instanceof Error ? err.message : '清除 token 失败');
     } finally {
       setConfigBusy(false);
+    }
+  };
+
+  const persistConfigIfNeeded = async (): Promise<boolean> => {
+    const repo = repoInput.trim();
+    if (!isSafeGithubLibraryRepo(repo)) {
+      setErrorMsg('仓库名格式无效，请使用 owner/repo');
+      return false;
+    }
+    if (
+      !shouldPersistGithubLibraryConfigBeforeFetch({
+        repoInput: repo,
+        savedRepo,
+        tokenInput,
+      })
+    ) {
+      return true;
+    }
+
+    try {
+      const saved = await saveGithubLibraryConfig({
+        repo,
+        token: tokenInput.trim() ? tokenInput.trim() : undefined,
+      });
+      setRepoInput(saved.repo);
+      setSavedRepo(saved.repo);
+      setHasToken(saved.hasToken);
+      setTokenInput('');
+      return true;
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '保存配置失败');
+      return false;
     }
   };
 
@@ -145,8 +190,14 @@ export function GithubLibraryPanel({
     setImportSuccessCount(0);
     setConfirmUpdateId(null);
     try {
+      const saved = await persistConfigIfNeeded();
+      if (!saved) {
+        return;
+      }
       const index = await fetchGithubLibraryIndex();
       setRepoInput(index.repo);
+      setSavedRepo(index.repo);
+      setLoadedRepo(index.repo);
       setItems(annotateGithubLibraryItems(index.items, articles, index.repo));
       setSelectedIds(new Set());
       if (index.items.length === 0) {
@@ -154,6 +205,7 @@ export function GithubLibraryPanel({
       }
     } catch (err) {
       setItems(null);
+      setLoadedRepo(null);
       setErrorMsg(err instanceof Error ? err.message : '无法拉取文章库清单');
     } finally {
       setIndexBusy(false);
@@ -218,6 +270,9 @@ export function GithubLibraryPanel({
     setUpdatingId(item.id);
     setErrorMsg(null);
     try {
+      if (item.localArticleId) {
+        await onBeforeUpdate(item.localArticleId);
+      }
       const article = await updateGithubLibraryArticle(item.id, item.updated_at);
       await onUpdated(article);
       setConfirmUpdateId(null);

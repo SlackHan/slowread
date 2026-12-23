@@ -40,6 +40,17 @@ export function isSafeGithubLibraryRemoteId(id: string): boolean {
   return GITHUB_LIBRARY_REMOTE_ID_RE.test(id);
 }
 
+export function shouldPersistGithubLibraryConfigBeforeFetch(options: {
+  repoInput: string;
+  savedRepo: string;
+  tokenInput: string;
+}): boolean {
+  return (
+    options.tokenInput.trim().length > 0 ||
+    options.repoInput.trim() !== options.savedRepo.trim()
+  );
+}
+
 export function parseLibraryTimestamp(value: unknown): number | null {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();

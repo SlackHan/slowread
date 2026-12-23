@@ -92,7 +92,7 @@ describe('GithubLibrary', () => {
     fetchImpl.mockResolvedValueOnce(jsonResponse(404, { message: 'Not Found' }));
     await expect(library.fetchIndex()).rejects.toMatchObject({
       statusCode: 404,
-      message: expect.stringContaining('未找到文章库'),
+      message: expect.stringContaining('index.json'),
     });
 
     await library.updateConfig({
@@ -116,6 +116,21 @@ describe('GithubLibrary', () => {
       await library.fetchIndex();
       throw new Error('expected 404');
     } catch (err) {
+      expect((err as GithubLibraryError).message).toContain('index.json');
+      expect((err as GithubLibraryError).message).not.toContain('articles/');
+      expect((err as GithubLibraryError).message).not.toContain(TOKEN);
+    }
+
+    fetchImpl.mockResolvedValueOnce(jsonResponse(404, { message: TOKEN }));
+    try {
+      await library.importArticle('exam-2025-english1-text1', '2026-12-23');
+      throw new Error('expected article 404');
+    } catch (err) {
+      expect((err as GithubLibraryError).statusCode).toBe(404);
+      expect((err as GithubLibraryError).message).toContain(
+        'articles/exam-2025-english1-text1.json',
+      );
+      expect((err as GithubLibraryError).message).not.toContain('index.json');
       expect((err as GithubLibraryError).message).not.toContain(TOKEN);
     }
 
@@ -235,5 +250,45 @@ describe('GithubLibrary', () => {
     const summaries = await storage.listArticles();
     const summary = summaries.find((item) => item.id === imported.id);
     expect(summary?.remoteSource?.updatedAt).toBe('2026-12-24');
+  });
+
+  it('serializes concurrent imports of the same remote article', async () => {
+    await storage.init();
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolveGate) => {
+      release = resolveGate;
+    });
+
+    fetchImpl.mockImplementation(async (url: string) => {
+      if (String(url).endsWith('/articles/exam-2025-english1-text1.json')) {
+        await gate;
+        return jsonResponse(200, {
+          id: 'exam-2025-english1-text1',
+          title: '2025 Text 1',
+          source: '考研英语一',
+          category: 'exam',
+          sentences: [{ en: 'Hello world.', zh: '你好，世界。' }],
+        });
+      }
+      return jsonResponse(404, {});
+    });
+
+    const first = library.importArticle('exam-2025-english1-text1', '2026-12-23');
+    const second = library.importArticle('exam-2025-english1-text1', '2026-12-23');
+    release?.();
+
+    const results = await Promise.allSettled([first, second]);
+    const fulfilled = results.filter((result) => result.status === 'fulfilled');
+    const rejected = results.filter((result) => result.status === 'rejected');
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0] as PromiseRejectedResult).reason).toMatchObject({
+      statusCode: 409,
+    });
+
+    const imported = (await storage.listArticles()).filter(
+      (item) => item.remoteSource?.remoteId === 'exam-2025-english1-text1',
+    );
+    expect(imported).toHaveLength(1);
   });
 });

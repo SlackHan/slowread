@@ -8,6 +8,7 @@ import {
   isRemoteLibraryUpdate,
   isSafeGithubLibraryRemoteId,
   isSafeGithubLibraryRepo,
+  shouldPersistGithubLibraryConfigBeforeFetch,
   parseGithubLibraryIndex,
   parseLibraryTimestamp,
   parseRemoteLibraryArticle,
@@ -223,6 +224,61 @@ describe('githubLibrary helpers', () => {
     expect(updated.createdAt).toBe(previous.createdAt);
     expect(updated.backTranslations).toEqual({ 'p0-s0': 'Hello world.' });
     expect(updated.translations['p0-s1']).toBe('改过的第二句。');
+  });
+
+  it('keeps imported badges tied to the loaded repo rather than an edited input', () => {
+    const articles: ArticleSummary[] = [
+      {
+        id: 'local-1',
+        title: 'Imported',
+        sentenceCount: 2,
+        translatedCount: 2,
+        createdAt: '2026-12-23T00:00:00.000Z',
+        updatedAt: '2026-12-23T00:00:00.000Z',
+        remoteSource: {
+          provider: 'github',
+          repo: 'SlackHan/slowread-library',
+          remoteId: 'exam-2025-english1-text1',
+          updatedAt: '2026-12-23',
+        },
+      },
+    ];
+    const loadedRepo = 'SlackHan/slowread-library';
+    const editedRepo = 'Other/library';
+    const annotated = annotateGithubLibraryItems(
+      parseGithubLibraryIndex(validIndex),
+      articles,
+      loadedRepo,
+    );
+    expect(annotated[0].status).toBe('imported');
+    expect(
+      annotateGithubLibraryItems(parseGithubLibraryIndex(validIndex), articles, editedRepo)[0]
+        .status,
+    ).toBe('available');
+  });
+
+  it('requires saving config before fetch when the token or repo input changed', () => {
+    expect(
+      shouldPersistGithubLibraryConfigBeforeFetch({
+        repoInput: 'SlackHan/slowread-library',
+        savedRepo: 'SlackHan/slowread-library',
+        tokenInput: '',
+      }),
+    ).toBe(false);
+    expect(
+      shouldPersistGithubLibraryConfigBeforeFetch({
+        repoInput: 'SlackHan/slowread-library',
+        savedRepo: 'SlackHan/slowread-library',
+        tokenInput: 'ghp_example',
+      }),
+    ).toBe(true);
+    expect(
+      shouldPersistGithubLibraryConfigBeforeFetch({
+        repoInput: 'Other/library',
+        savedRepo: 'SlackHan/slowread-library',
+        tokenInput: '',
+      }),
+    ).toBe(true);
   });
 
   it('rejects unsafe repo slugs and remote IDs', () => {

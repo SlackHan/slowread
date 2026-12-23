@@ -24,6 +24,7 @@ interface LibrarySheetProps {
   onCreateArticle: (payload: CreateArticleRequest) => Promise<void>;
   onDeleteArticle: (id: string) => Promise<void>;
   onGithubImported: (article: Article) => Promise<void> | void;
+  onGithubBeforeUpdate: (localArticleId: string) => Promise<void> | void;
   onGithubUpdated: (article: Article) => Promise<void> | void;
 }
 
@@ -187,6 +188,7 @@ export function LibrarySheet({
   onCreateArticle,
   onDeleteArticle,
   onGithubImported,
+  onGithubBeforeUpdate,
   onGithubUpdated,
 }: LibrarySheetProps) {
   const idPrefix = useId();
@@ -616,6 +618,7 @@ export function LibrarySheet({
           <GithubLibraryPanel
             articles={articles}
             onImported={onGithubImported}
+            onBeforeUpdate={onGithubBeforeUpdate}
             onUpdated={onGithubUpdated}
           />
         ) : (

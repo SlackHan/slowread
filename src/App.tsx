@@ -26,7 +26,7 @@ import {
 import type { LibraryTab } from './components/LibrarySheet.tsx';
 import { getIsMac, TopBar } from './components/TopBar.tsx';
 import type { LayoutMode, VisibilityMode } from './components/TopBar.tsx';
-import { countReviewStats } from './lib/reviewMode.ts';
+import { collectSentenceIds, countReviewStats } from './lib/reviewMode.ts';
 import type {
   Article,
   ArticleSummary,
@@ -1091,8 +1091,51 @@ export function App() {
     );
   }, []);
 
+  const dropStaleTranslationPatches = useCallback(
+    (articleId: string) => {
+      pendingPatchesRef.current.delete(articleId);
+      translationSaveErrorsRef.current.delete(articleId);
+      syncSaveErrorUI();
+    },
+    [syncSaveErrorUI],
+  );
+
+  const handleGithubBeforeUpdate = useCallback(
+    async (localArticleId: string) => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+
+      const inFlightTranslations = inFlightSavesRef.current.get(localArticleId);
+      if (inFlightTranslations) {
+        await inFlightTranslations.catch(() => {});
+      }
+      dropStaleTranslationPatches(localArticleId);
+
+      await flushBackArticle(localArticleId);
+      const inFlightBack = inFlightBackSavesRef.current.get(localArticleId);
+      if (inFlightBack) {
+        await inFlightBack.catch(() => {});
+      }
+
+      dropStaleTranslationPatches(localArticleId);
+
+      if (
+        pendingPatchesRef.current.size > 0 ||
+        pendingBackPatchesRef.current.size > 0
+      ) {
+        saveTimerRef.current = window.setTimeout(() => {
+          void flushPendingSave();
+        }, SAVE_DEBOUNCE_MS);
+      }
+    },
+    [dropStaleTranslationPatches, flushBackArticle, flushPendingSave],
+  );
+
   const handleGithubUpdated = useCallback(
     async (updated: Article) => {
+      dropStaleTranslationPatches(updated.id);
       const summary = articleToSummary(updated);
       setArticles((prev) =>
         sortSummariesByUpdated([
@@ -1100,12 +1143,18 @@ export function App() {
           ...prev.filter((item) => item.id !== summary.id),
         ]),
       );
-      if (activeArticleIdRef.current === updated.id) {
-        await flushPendingSave();
-        await loadArticleById(updated.id);
-      }
+      if (activeArticleIdRef.current !== updated.id) return;
+
+      setArticle(updated);
+      setTranslations(updated.translations);
+      setBackTranslations(updated.backTranslations ?? {});
+      setActiveId((current) => {
+        if (!current) return current;
+        return collectSentenceIds(updated.paragraphs).has(current) ? current : null;
+      });
+      bumpLookupResetToken();
     },
-    [flushPendingSave, loadArticleById],
+    [bumpLookupResetToken, dropStaleTranslationPatches],
   );
 
   const handleDeleteArticle = useCallback(
@@ -1563,6 +1612,7 @@ export function App() {
         onCreateArticle={handleCreateArticle}
         onDeleteArticle={handleDeleteArticle}
         onGithubImported={handleGithubImported}
+        onGithubBeforeUpdate={handleGithubBeforeUpdate}
         onGithubUpdated={handleGithubUpdated}
       />
 
