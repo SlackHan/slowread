@@ -50,11 +50,13 @@ Before editing any UI or CSS, read `docs/design-system.md`. Never violate these 
   - `SlowReading.vbs` / `npm run app` — Zero-console one-click desktop launcher (`http://127.0.0.1:4173`, frameless `--app` window, auto-exits 8s after window closes via `/api/session` SSE).
   - `npm run setup:dict` — Download & build local offline ECDICT SQLite database (`data/dict/ecdict.db`).
   - `npm run dev` — Start Vite + local API on `http://127.0.0.1:5173`.
+  - `npm run lint` — Run ESLint (TypeScript + React Hooks) across the repo.
+  - `npm run typecheck` — Run TypeScript project check (`tsc -b`) without Vite bundling.
   - `npm test` — Run all Vitest unit & HTTP integration tests.
   - `npm run build` — TypeScript project check (`tsc -b`) + Vite production bundle.
   - `npm start` — Serve built `dist/` + `/api/*` via standalone Node server.
 - **Done criteria**:
-  - Every code change must pass `npm test` and `npm run build` with zero errors.
+  - Every code change must pass `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build` with zero errors.
   - Any UI/CSS change must be visually inspected in a real browser across Light & Dark modes (and desktop + mobile viewports) to confirm zero regressions in Paper Lift symmetry, contrast, or overflow.
 - **Documentation Sync Triggers** (keep docs accurate without bloat):
   - Visual/interaction token or layout-mode changes → update `docs/design-system.md`.

@@ -195,6 +195,7 @@ export function App() {
   const [visibility, setVisibility] = useState<VisibilityMode>(
     readStoredVisibility,
   );
+  const [lookupResetToken, setLookupResetToken] = useState(0);
 
   const [articles, setArticles] = useState<ArticleSummary[]>([]);
   const [article, setArticle] = useState<Article | null>(null);
@@ -473,21 +474,27 @@ export function App() {
     [flushArticle],
   );
 
+  const bumpLookupResetToken = useCallback(() => {
+    setLookupResetToken((token) => token + 1);
+  }, []);
+
   const openLibrary = useCallback(
     (initialTab: LibraryTab = 'list') => {
       void flushPendingSave();
       dragDepthRef.current = 0;
       setIsWindowDragging(false);
+      bumpLookupResetToken();
       setLibraryInitialTab(initialTab);
       setLibraryOpen(true);
     },
-    [flushPendingSave],
+    [bumpLookupResetToken, flushPendingSave],
   );
 
   const closeLibrary = useCallback(() => {
+    bumpLookupResetToken();
     setArticles((prev) => sortSummariesByUpdated(prev));
     setLibraryOpen(false);
-  }, []);
+  }, [bumpLookupResetToken]);
 
   // Global Ctrl/Cmd + K shortcut to toggle Library sheet
   useEffect(() => {
@@ -621,6 +628,7 @@ export function App() {
         nextLayout === 'magazine' && visibility === 'bilingual';
       if (nextLayout === layout && !shouldSwitchVisibility) return;
 
+      bumpLookupResetToken();
       runModeTransition(() => {
         setLayout(nextLayout);
         if (shouldSwitchVisibility) {
@@ -628,7 +636,7 @@ export function App() {
         }
       });
     },
-    [layout, visibility],
+    [bumpLookupResetToken, layout, visibility],
   );
 
   const handleVisibilityChange = useCallback(
@@ -636,6 +644,7 @@ export function App() {
       const shouldSwitchLayout =
         nextVisibility === 'bilingual' && layout === 'magazine';
       if (nextVisibility === visibility && !shouldSwitchLayout) return;
+      bumpLookupResetToken();
       runModeTransition(() => {
         setVisibility(nextVisibility);
         if (shouldSwitchLayout) {
@@ -643,11 +652,14 @@ export function App() {
         }
       });
     },
-    [layout, visibility],
+    [bumpLookupResetToken, layout, visibility],
   );
 
   const handleActiveIdChange = useCallback(
     (nextId: string | null) => {
+      if (nextId !== activeId) {
+        bumpLookupResetToken();
+      }
       if (
         nextId !== activeId &&
         article &&
@@ -662,7 +674,7 @@ export function App() {
       }
       setActiveId(nextId);
     },
-    [activeId, article, flushArticle],
+    [activeId, article, bumpLookupResetToken, flushArticle],
   );
 
   const handleTranslationChange = useCallback(
@@ -989,6 +1001,7 @@ export function App() {
                 visibility={visibility}
                 activeId={activeId}
                 isDialogOpen={libraryOpen}
+                lookupResetToken={lookupResetToken}
                 onActiveIdChange={handleActiveIdChange}
                 onTranslationChange={handleTranslationChange}
               />

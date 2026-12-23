@@ -30,6 +30,7 @@ interface ArticleReaderProps {
   visibility: VisibilityMode;
   activeId: string | null;
   isDialogOpen: boolean;
+  lookupResetToken: number;
   onActiveIdChange: (id: string | null) => void;
   onTranslationChange: (sentenceId: string, value: string) => void;
 }
@@ -210,6 +211,7 @@ export function ArticleReader({
   visibility,
   activeId,
   isDialogOpen,
+  lookupResetToken,
   onActiveIdChange,
   onTranslationChange,
 }: ArticleReaderProps) {
@@ -229,7 +231,7 @@ export function ArticleReader({
   const prevIsContinuousRef = useRef<boolean>(isContinuous);
   const drawerBreathAnimRef = useRef<Animation | null>(null);
 
-  const lookupScope = `${articleId}\0${activeId ?? ''}\0${layout}\0${visibility}\0${isDialogOpen ? '1' : '0'}`;
+  const lookupScope = `${articleId}\0${activeId ?? ''}\0${layout}\0${visibility}\0${isDialogOpen ? '1' : '0'}\0${lookupResetToken}`;
   const [wordLookup, setWordLookup] = useState<(ActiveWordLookup & { scope: string }) | null>(
     null,
   );
@@ -338,8 +340,8 @@ export function ArticleReader({
     };
   }, []);
 
-  // Abort in-flight lookup when article, active sentence, mode, or dialog changes.
-  // The visible popover is derived from lookupScope, so this effect does not set state.
+  // Abort in-flight lookup when article, active sentence, mode, dialog, or reset token changes.
+  // wordLookupOpenRef stays in sync with visibleLookup via the effect above.
   useEffect(() => {
     lookupSeqRef.current += 1;
     lookupAbortRef.current?.abort();
@@ -348,7 +350,6 @@ export function ArticleReader({
       window.clearTimeout(lookupLoadingTimerRef.current);
       lookupLoadingTimerRef.current = null;
     }
-    wordLookupOpenRef.current = false;
   }, [lookupScope]);
 
   // Dismiss word popover on meaningful scroll or viewport resize
