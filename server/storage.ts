@@ -13,6 +13,7 @@ import { collectSentenceIds, countReviewStats } from '../src/lib/reviewMode.ts';
 import { segmentArticleText } from '../src/lib/segmenter.ts';
 import {
   mergeAdjacentSentences,
+  restoreArticleSentences,
   SentenceEditError,
   splitSentenceAtOffset,
 } from '../src/lib/sentenceEdit.ts';
@@ -483,21 +484,27 @@ export class ArticleStorage {
     if (typeof request !== 'object' || request === null || Array.isArray(request)) {
       throw new StorageError('Request body must be a JSON object', 400);
     }
-    if (request.action !== 'merge' && request.action !== 'split') {
-      throw new StorageError('action must be "merge" or "split"', 400);
-    }
-    if (typeof request.sentenceId !== 'string' || !request.sentenceId.trim()) {
-      throw new StorageError('sentenceId must be a non-empty string', 400);
-    }
     if (
-      request.action === 'merge' &&
-      request.withSentenceId !== undefined &&
-      typeof request.withSentenceId !== 'string'
+      request.action !== 'merge' &&
+      request.action !== 'split' &&
+      request.action !== 'restore'
     ) {
-      throw new StorageError('withSentenceId must be a string', 400);
+      throw new StorageError('action must be "merge", "split", or "restore"', 400);
     }
-    if (request.action === 'split' && typeof request.offset !== 'number') {
-      throw new StorageError('offset must be a number', 400);
+    if (request.action !== 'restore') {
+      if (typeof request.sentenceId !== 'string' || !request.sentenceId.trim()) {
+        throw new StorageError('sentenceId must be a non-empty string', 400);
+      }
+      if (
+        request.action === 'merge' &&
+        request.withSentenceId !== undefined &&
+        typeof request.withSentenceId !== 'string'
+      ) {
+        throw new StorageError('withSentenceId must be a string', 400);
+      }
+      if (request.action === 'split' && typeof request.offset !== 'number') {
+        throw new StorageError('offset must be a number', 400);
+      }
     }
 
     return this.withArticleLock(validId, async () => {
@@ -515,7 +522,14 @@ export class ArticleStorage {
                 request.sentenceId,
                 request.withSentenceId,
               )
-            : splitSentenceAtOffset(existing, request.sentenceId, request.offset);
+            : request.action === 'split'
+              ? splitSentenceAtOffset(existing, request.sentenceId, request.offset)
+              : restoreArticleSentences(existing, {
+                  paragraphs: request.paragraphs,
+                  translations: request.translations,
+                  backTranslations: request.backTranslations,
+                  activeId: request.activeId,
+                });
 
         const updatedAt = new Date().toISOString();
         const updatedArticle: Article = {
