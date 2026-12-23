@@ -448,5 +448,19 @@ describe('ArticleStorage', () => {
       'exam-2025-english1-text1',
     );
     expect(found?.id).toBe(imported.id);
+
+    const foundByCase = await storage.findArticleByRemoteSource(
+      'slackhan/slowread-library',
+      'exam-2025-english1-text1',
+    );
+    expect(foundByCase?.id).toBe(imported.id);
+
+    const restored = await storage.editSentences(imported.id, {
+      action: 'restore',
+      paragraphs: imported.paragraphs,
+      translations: imported.translations,
+      activeId: 'p0-s0',
+    });
+    expect(restored?.article.remoteSource).toEqual(imported.remoteSource);
   });
 });

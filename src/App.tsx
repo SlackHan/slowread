@@ -1269,6 +1269,12 @@ export function App() {
     async (updated: Article) => {
       heldTranslationPatchesRef.current.delete(updated.id);
       dropStaleTranslationPatches(updated.id);
+      setStructureUndoByArticle((prev) => {
+        if (!(updated.id in prev)) return prev;
+        const next = { ...prev };
+        delete next[updated.id];
+        return next;
+      });
       const summary = articleToSummary(updated);
       setArticles((prev) =>
         sortSummariesByUpdated([
