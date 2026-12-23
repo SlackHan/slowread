@@ -29,10 +29,36 @@ import type { LayoutMode, VisibilityMode } from './components/TopBar.tsx';
 import { countReviewStats } from './lib/reviewMode.ts';
 import type {
   Article,
+  ArticleSentence,
   ArticleSummary,
   CreateArticleRequest,
   SentenceEditRequest,
 } from './types/article.ts';
+
+interface StructureUndoSnapshot {
+  paragraphs: ArticleSentence[][];
+  translations: Record<string, string>;
+  backTranslations: Record<string, string>;
+  activeId: string;
+}
+
+const MAX_STRUCTURE_UNDO = 10;
+
+function cloneStructureSnapshot(
+  article: Article,
+  translations: Record<string, string>,
+  backTranslations: Record<string, string>,
+  activeId: string,
+): StructureUndoSnapshot {
+  return {
+    paragraphs: article.paragraphs.map((paragraph) =>
+      paragraph.map((sentence) => ({ id: sentence.id, text: sentence.text })),
+    ),
+    translations: { ...translations },
+    backTranslations: { ...backTranslations },
+    activeId,
+  };
+}
 
 const LAYOUT_STORAGE_KEY = 'ep-layout';
 const VISIBILITY_STORAGE_KEY = 'ep-visibility';
@@ -229,6 +255,9 @@ export function App() {
     useState<LibraryTab>('list');
   const [isWindowDragging, setIsWindowDragging] = useState(false);
   const [structureBusy, setStructureBusy] = useState(false);
+  const [structureUndoByArticle, setStructureUndoByArticle] = useState<
+    Record<string, StructureUndoSnapshot[]>
+  >({});
   const structureBusyRef = useRef(false);
 
   const { sentenceCount, translatedCount } = useMemo(() => {
@@ -919,7 +948,10 @@ export function App() {
   );
 
   const handleSentenceEdit = useCallback(
-    async (payload: SentenceEditRequest) => {
+    async (
+      payload: SentenceEditRequest,
+      options?: { undoSnapshot?: StructureUndoSnapshot; consumeUndo?: boolean },
+    ) => {
       if (!article || structureBusyRef.current || reviewModeActive) return;
       structureBusyRef.current = true;
       setStructureBusy(true);
@@ -936,6 +968,17 @@ export function App() {
           return;
         }
 
+        const beforeSnapshot =
+          options?.undoSnapshot ??
+          (payload.action === 'merge' || payload.action === 'split'
+            ? cloneStructureSnapshot(
+                article,
+                translations,
+                backTranslations,
+                activeId ?? payload.sentenceId,
+              )
+            : null);
+
         setNoticeError(null);
         const result = await editSentences(article.id, payload);
         if (activeArticleIdRef.current !== article.id) return;
@@ -943,6 +986,25 @@ export function App() {
         setTranslations(result.article.translations);
         setBackTranslations(result.article.backTranslations ?? {});
         setActiveId(result.activeId);
+        if (options?.consumeUndo) {
+          setStructureUndoByArticle((prev) => {
+            const stack = prev[article.id];
+            if (!stack || stack.length === 0) return prev;
+            const nextStack = stack.slice(0, -1);
+            if (nextStack.length === 0) {
+              const rest = { ...prev };
+              delete rest[article.id];
+              return rest;
+            }
+            return { ...prev, [article.id]: nextStack };
+          });
+        } else if (beforeSnapshot) {
+          setStructureUndoByArticle((prev) => {
+            const stack = prev[article.id] ?? [];
+            const nextStack = [...stack, beforeSnapshot].slice(-MAX_STRUCTURE_UNDO);
+            return { ...prev, [article.id]: nextStack };
+          });
+        }
         setArticles((prev) => {
           const summary = articleToSummary(result.article);
           const updated = prev.map((item) =>
@@ -960,7 +1022,16 @@ export function App() {
         setStructureBusy(false);
       }
     },
-    [article, bumpLookupResetToken, flushPendingSave, hasArticleSaveError, reviewModeActive],
+    [
+      activeId,
+      article,
+      backTranslations,
+      bumpLookupResetToken,
+      flushPendingSave,
+      hasArticleSaveError,
+      reviewModeActive,
+      translations,
+    ],
   );
 
   const handleMergeSentence = useCallback(
@@ -976,6 +1047,27 @@ export function App() {
     },
     [handleSentenceEdit],
   );
+
+  const canUndoStructure = article
+    ? (structureUndoByArticle[article.id]?.length ?? 0) > 0
+    : false;
+
+  const handleUndoSentenceEdit = useCallback(() => {
+    if (!article) return;
+    const stack = structureUndoByArticle[article.id];
+    const snapshot = stack?.[stack.length - 1];
+    if (!snapshot) return;
+    void handleSentenceEdit(
+      {
+        action: 'restore',
+        paragraphs: snapshot.paragraphs,
+        translations: snapshot.translations,
+        backTranslations: snapshot.backTranslations,
+        activeId: snapshot.activeId,
+      },
+      { consumeUndo: true },
+    );
+  }, [article, handleSentenceEdit, structureUndoByArticle]);
 
   const handleTranslationChange = useCallback(
     (sentenceId: string, value: string) => {
@@ -1094,6 +1186,12 @@ export function App() {
 
       try {
         await deleteArticle(id);
+        setStructureUndoByArticle((prev) => {
+          if (!(id in prev)) return prev;
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
       } catch (err) {
         deletedIdsRef.current.delete(id);
         if (pendingBackup) {
@@ -1368,11 +1466,13 @@ export function App() {
                 isDialogOpen={libraryOpen}
                 lookupResetToken={lookupResetToken}
                 structureBusy={structureBusy}
+                canUndoStructure={canUndoStructure}
                 onActiveIdChange={handleActiveIdChange}
                 onTranslationChange={handleTranslationChange}
                 onBackTranslationChange={handleBackTranslationChange}
                 onMergeSentence={handleMergeSentence}
                 onSplitSentence={handleSplitSentence}
+                onUndoSentenceEdit={handleUndoSentenceEdit}
               />
             </div>
 

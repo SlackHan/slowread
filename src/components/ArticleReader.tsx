@@ -22,7 +22,7 @@ import {
   isReviewableSentence,
   listReviewableSentenceIds,
 } from '../lib/reviewMode.ts';
-import { canMergeSentence } from '../lib/sentenceEdit.ts';
+import { canMergeSentence, snapSplitOffset } from '../lib/sentenceEdit.ts';
 import type { ArticleSentence } from '../types/article.ts';
 import type { LayoutMode, VisibilityMode } from './TopBar.tsx';
 import { WordPopover } from './WordPopover.tsx';
@@ -41,11 +41,13 @@ interface ArticleReaderProps {
   isDialogOpen: boolean;
   lookupResetToken: number;
   structureBusy: boolean;
+  canUndoStructure: boolean;
   onActiveIdChange: (id: string | null) => void;
   onTranslationChange: (sentenceId: string, value: string) => void;
   onBackTranslationChange: (sentenceId: string, value: string) => void;
   onMergeSentence: (sentenceId: string) => void;
   onSplitSentence: (sentenceId: string, offset: number) => void;
+  onUndoSentenceEdit: () => void;
 }
 
 interface IndexedSentence {
@@ -258,6 +260,118 @@ function readTextOffsetAtPoint(
   return null;
 }
 
+interface SnappedBoundaryRect {
+  offset: number;
+  left: number;
+  top: number;
+  height: number;
+}
+
+interface ActiveSplitPreview {
+  scope: string;
+  sentenceId: string;
+  offset: number;
+  x: number;
+  top: number;
+  height: number;
+}
+
+interface SnipBurstState {
+  x: number;
+  top: number;
+  height: number;
+  key: number;
+}
+
+function getBoundaryRectFromIndex(
+  container: Element,
+  charIndex: number,
+  edge: 'start' | 'end' | 'center',
+): { left: number; top: number; height: number } | null {
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+  let total = 0;
+  let current = walker.nextNode();
+  while (current) {
+    const len = current.textContent?.length ?? 0;
+    const nextTotal = total + len;
+    if (charIndex >= total && charIndex < nextTotal) {
+      const localOffset = charIndex - total;
+      const range = document.createRange();
+      range.setStart(current, localOffset);
+      range.setEnd(current, localOffset + 1);
+      const rects = Array.from(range.getClientRects()).filter(
+        (r) => r.height > 0 && r.width > 0,
+      );
+      if (rects.length === 0) return null;
+      const rect = rects[0];
+      const left =
+        edge === 'center'
+          ? (rect.left + rect.right) / 2
+          : edge === 'end'
+            ? rect.right
+            : rect.left;
+      return { left, top: rect.top, height: rect.height };
+    }
+    total = nextTotal;
+    current = walker.nextNode();
+  }
+  return null;
+}
+
+function readSnappedSplitBoundary(
+  container: Element,
+  sentenceText: string,
+  clientX: number,
+  clientY: number,
+): SnappedBoundaryRect | null {
+  const rawOffset = readTextOffsetAtPoint(container, clientX, clientY);
+  if (rawOffset === null) return null;
+
+  const boundary = snapSplitOffset(sentenceText, rawOffset);
+  if (!boundary) return null;
+
+  let rect: { left: number; top: number; height: number } | null = null;
+  if (boundary.gapEnd > boundary.gapStart) {
+    rect = getBoundaryRectFromIndex(container, boundary.gapStart, 'center');
+  }
+  if (!rect && boundary.gapStart > 0) {
+    rect = getBoundaryRectFromIndex(container, boundary.gapStart - 1, 'end');
+  }
+  if (!rect && boundary.gapEnd < sentenceText.length) {
+    rect = getBoundaryRectFromIndex(container, boundary.gapEnd, 'start');
+  }
+  if (!rect) return null;
+
+  return {
+    offset: boundary.offset,
+    left: rect.left,
+    top: rect.top,
+    height: rect.height,
+  };
+}
+
+function ScissorsGlyph() {
+  return (
+    <svg
+      className="split-cut-guide-scissors"
+      width="12"
+      height="12"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="6" cy="6" r="2.75" />
+      <circle cx="18" cy="6" r="2.75" />
+      <path d="M8.1 7.9 16.5 19" />
+      <path d="M15.9 7.9 7.5 19" />
+    </svg>
+  );
+}
+
 function SentenceReviewActions({
   revealed,
   onToggleReveal,
@@ -284,23 +398,42 @@ function SentenceReviewActions({
 
 function SentenceEditActions({
   canMerge,
+  canUndo,
   splitting,
   disabled,
   onMerge,
   onToggleSplit,
+  onUndo,
 }: {
   canMerge: boolean;
+  canUndo: boolean;
   splitting: boolean;
   disabled: boolean;
   onMerge: () => void;
   onToggleSplit: () => void;
+  onUndo: () => void;
 }) {
   return (
-    <div className="sentence-edit-actions">
+    <div className={`sentence-edit-actions${canUndo ? ' has-undo' : ''}`}>
+      {canUndo ? (
+        <button
+          type="button"
+          className="quiet-edit-btn quiet-undo-btn"
+          disabled={disabled}
+          title="撤销上次合并/拆分 (Alt+Z)"
+          onClick={(e) => {
+            e.stopPropagation();
+            onUndo();
+          }}
+        >
+          撤销
+        </button>
+      ) : null}
       <button
         type="button"
         className="quiet-edit-btn"
         disabled={disabled || !canMerge}
+        title="合并相邻句 (Alt+M)"
         onClick={(e) => {
           e.stopPropagation();
           onMerge();
@@ -313,12 +446,13 @@ function SentenceEditActions({
         className={`quiet-edit-btn${splitting ? ' is-armed' : ''}`}
         disabled={disabled}
         aria-pressed={splitting}
+        title={splitting ? '取消拆分 (Esc)' : '拆分句子 (Alt+S)'}
         onClick={(e) => {
           e.stopPropagation();
           onToggleSplit();
         }}
       >
-        拆分
+        {splitting ? '取消' : '拆分'}
       </button>
     </div>
   );
@@ -336,11 +470,13 @@ export function ArticleReader({
   isDialogOpen,
   lookupResetToken,
   structureBusy,
+  canUndoStructure,
   onActiveIdChange,
   onTranslationChange,
   onBackTranslationChange,
   onMergeSentence,
   onSplitSentence,
+  onUndoSentenceEdit,
 }: ArticleReaderProps) {
   const isContinuous =
     !reviewMode && layout === 'magazine' && visibility === 'auto-hide';
@@ -363,6 +499,9 @@ export function ArticleReader({
   const [revealedOriginalId, setRevealedOriginalId] = useState<string | null>(null);
   const [splitArmedScope, setSplitArmedScope] = useState<string | null>(null);
   const splitModeRef = useRef(false);
+  const [splitPreview, setSplitPreview] = useState<ActiveSplitPreview | null>(null);
+  const [snipBurst, setSnipBurst] = useState<SnipBurstState | null>(null);
+  const snipTimerRef = useRef<number | null>(null);
   const [wordLookup, setWordLookup] = useState<(ActiveWordLookup & { scope: string }) | null>(
     null,
   );
@@ -379,9 +518,36 @@ export function ArticleReader({
   }, [visibleLookup]);
 
   const splitMode = splitArmedScope === lookupScope;
+  const visibleSplitPreview =
+    splitMode &&
+    !reviewMode &&
+    splitPreview !== null &&
+    splitPreview.scope === lookupScope &&
+    splitPreview.sentenceId === activeId
+      ? splitPreview
+      : null;
 
   useEffect(() => {
     splitModeRef.current = splitMode;
+  }, [splitMode]);
+
+  useEffect(() => {
+    return () => {
+      if (snipTimerRef.current !== null) {
+        window.clearTimeout(snipTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!splitMode) return;
+    const clearPreview = () => setSplitPreview(null);
+    window.addEventListener('resize', clearPreview);
+    window.addEventListener('scroll', clearPreview, { passive: true });
+    return () => {
+      window.removeEventListener('resize', clearPreview);
+      window.removeEventListener('scroll', clearPreview);
+    };
   }, [splitMode]);
 
   const dismissLookup = useCallback(() => {
@@ -645,6 +811,70 @@ export function ArticleReader({
     [openWordLookup],
   );
 
+  const triggerSnipBurst = useCallback((x: number, top: number, height: number) => {
+    if (snipTimerRef.current !== null) {
+      window.clearTimeout(snipTimerRef.current);
+    }
+    setSnipBurst((prev) => ({
+      x,
+      top,
+      height,
+      key: (prev?.key ?? 0) + 1,
+    }));
+    snipTimerRef.current = window.setTimeout(() => {
+      setSnipBurst(null);
+      snipTimerRef.current = null;
+    }, 260);
+  }, []);
+
+  const handleSentencePointerMove = useCallback(
+    (
+      id: string,
+      sentenceText: string,
+      e: ReactMouseEvent<HTMLElement>,
+    ) => {
+      if (!splitModeRef.current || reviewMode || activeId !== id) return;
+      const articleEl = articleRef.current;
+      if (!articleEl) return;
+
+      const hit = readSnappedSplitBoundary(
+        e.currentTarget,
+        sentenceText,
+        e.clientX,
+        e.clientY,
+      );
+      if (!hit) {
+        setSplitPreview((prev) => (prev === null ? prev : null));
+        return;
+      }
+
+      const articleRect = articleEl.getBoundingClientRect();
+      const x = Math.round((hit.left - articleRect.left) * 10) / 10;
+      const top = Math.round((hit.top - articleRect.top - 2) * 10) / 10;
+      const height = Math.round((hit.height + 4) * 10) / 10;
+
+      setSplitPreview((prev) => {
+        if (
+          prev &&
+          prev.scope === lookupScope &&
+          prev.sentenceId === id &&
+          prev.offset === hit.offset &&
+          prev.x === x &&
+          prev.top === top &&
+          prev.height === height
+        ) {
+          return prev;
+        }
+        return { scope: lookupScope, sentenceId: id, offset: hit.offset, x, top, height };
+      });
+    },
+    [activeId, lookupScope, reviewMode],
+  );
+
+  const handleSentencePointerLeave = useCallback(() => {
+    setSplitPreview((prev) => (prev === null ? prev : null));
+  }, []);
+
   const handleSentenceClick = useCallback(
     (id: string, e: ReactMouseEvent<HTMLElement>) => {
       e.stopPropagation();
@@ -665,14 +895,53 @@ export function ArticleReader({
       }
 
       if (!reviewMode && splitModeRef.current && activeId === id) {
-        const offset = readTextOffsetAtPoint(e.currentTarget, e.clientX, e.clientY);
-        if (offset !== null) {
-          onSplitSentence(id, offset);
+        const sentenceText = sentenceById.get(id)?.text ?? '';
+        let cutOffset: number | null =
+          visibleSplitPreview && visibleSplitPreview.sentenceId === id
+            ? visibleSplitPreview.offset
+            : null;
+        let burstCoords =
+          visibleSplitPreview && visibleSplitPreview.sentenceId === id
+            ? {
+                x: visibleSplitPreview.x,
+                top: visibleSplitPreview.top,
+                height: visibleSplitPreview.height,
+              }
+            : null;
+
+        if (cutOffset === null && sentenceText) {
+          const hit = readSnappedSplitBoundary(
+            e.currentTarget,
+            sentenceText,
+            e.clientX,
+            e.clientY,
+          );
+          if (hit) {
+            cutOffset = hit.offset;
+            const articleRect = articleRef.current?.getBoundingClientRect();
+            if (articleRect) {
+              burstCoords = {
+                x: hit.left - articleRect.left,
+                top: hit.top - articleRect.top - 2,
+                height: hit.height + 4,
+              };
+            }
+          }
+        }
+
+        if (cutOffset !== null) {
+          if (burstCoords) {
+            triggerSnipBurst(burstCoords.x, burstCoords.top, burstCoords.height);
+          }
+          setSplitPreview(null);
+          setSplitArmedScope(null);
+          onSplitSentence(id, cutOffset);
         }
         return;
       }
 
       if (splitModeRef.current) {
+        setSplitPreview(null);
         setSplitArmedScope(null);
       }
 
@@ -689,8 +958,11 @@ export function ArticleReader({
       onSplitSentence,
       openWordLookup,
       reviewMode,
+      sentenceById,
       toggleSentence,
       translations,
+      triggerSnipBurst,
+      visibleSplitPreview,
     ],
   );
 
@@ -937,15 +1209,26 @@ export function ArticleReader({
 
       const isMergeKey = e.code === 'KeyM' || e.key.toLowerCase() === 'm';
       const isSplitKey = e.code === 'KeyS' || e.key.toLowerCase() === 's';
+      const isUndoKey = e.code === 'KeyZ' || e.key.toLowerCase() === 'z';
+      if (isUndoKey && canUndoStructure) {
+        e.preventDefault();
+        setSplitPreview(null);
+        setSplitArmedScope(null);
+        onUndoSentenceEdit();
+        return true;
+      }
       if (isMergeKey) {
         e.preventDefault();
         if (canMergeSentence(paragraphs, activeId)) {
+          setSplitPreview(null);
+          setSplitArmedScope(null);
           onMergeSentence(activeId);
         }
         return true;
       }
       if (isSplitKey) {
         e.preventDefault();
+        setSplitPreview(null);
         setSplitArmedScope((prev) => (prev === lookupScope ? null : lookupScope));
         return true;
       }
@@ -953,9 +1236,11 @@ export function ArticleReader({
     },
     [
       activeId,
+      canUndoStructure,
       isDialogOpen,
       lookupScope,
       onMergeSentence,
+      onUndoSentenceEdit,
       paragraphs,
       reviewMode,
       structureBusy,
@@ -1050,6 +1335,10 @@ export function ArticleReader({
                         role="button"
                         aria-expanded={isActive}
                         onMouseDown={handleSentenceMouseDown}
+                        onPointerMove={(e) =>
+                          handleSentencePointerMove(sentence.id, sentence.text, e)
+                        }
+                        onPointerLeave={handleSentencePointerLeave}
                         onClick={(e) => handleSentenceClick(sentence.id, e)}
                         onMouseUp={handleSentenceMouseUp}
                         onKeyDown={(e) => {
@@ -1136,14 +1425,21 @@ export function ArticleReader({
                     {isDrawerOpen && activeSentence ? (
                       <SentenceEditActions
                         canMerge={canMergeSentence(paragraphs, activeSentence.id)}
+                        canUndo={canUndoStructure}
                         splitting={splitMode}
                         disabled={structureBusy}
-                        onMerge={() => onMergeSentence(activeSentence.id)}
-                        onToggleSplit={() =>
+                        onMerge={() => {
+                          setSplitPreview(null);
+                          setSplitArmedScope(null);
+                          onMergeSentence(activeSentence.id);
+                        }}
+                        onUndo={onUndoSentenceEdit}
+                        onToggleSplit={() => {
+                          setSplitPreview(null);
                           setSplitArmedScope((prev) =>
                             prev === lookupScope ? null : lookupScope,
-                          )
-                        }
+                          );
+                        }}
                       />
                     ) : null}
                   </div>
@@ -1195,6 +1491,12 @@ export function ArticleReader({
                     aria-expanded={isActive}
                     aria-disabled={reviewMode && !reviewable ? true : undefined}
                     onMouseDown={handleSentenceMouseDown}
+                    onPointerMove={(e) => {
+                      if (!reviewMode) {
+                        handleSentencePointerMove(sentence.id, sentence.text, e);
+                      }
+                    }}
+                    onPointerLeave={handleSentencePointerLeave}
                     onClick={(e) => handleSentenceClick(sentence.id, e)}
                     onMouseUp={handleSentenceMouseUp}
                     onKeyDown={(e) => {
@@ -1325,14 +1627,21 @@ export function ArticleReader({
                   {isActive && !reviewMode ? (
                     <SentenceEditActions
                       canMerge={canMergeSentence(paragraphs, sentence.id)}
+                      canUndo={canUndoStructure}
                       splitting={splitMode}
                       disabled={structureBusy}
-                      onMerge={() => onMergeSentence(sentence.id)}
-                      onToggleSplit={() =>
+                      onMerge={() => {
+                        setSplitPreview(null);
+                        setSplitArmedScope(null);
+                        onMergeSentence(sentence.id);
+                      }}
+                      onUndo={onUndoSentenceEdit}
+                      onToggleSplit={() => {
+                        setSplitPreview(null);
                         setSplitArmedScope((prev) =>
                           prev === lookupScope ? null : lookupScope,
-                        )
-                      }
+                        );
+                      }}
                     />
                   ) : null}
                 </div>
@@ -1341,6 +1650,33 @@ export function ArticleReader({
           </section>
         );
       })}
+      {visibleSplitPreview ? (
+        <div
+          className="split-cut-guide"
+          aria-hidden="true"
+          style={{
+            height: `${visibleSplitPreview.height}px`,
+            transform: `translate3d(${visibleSplitPreview.x}px, ${visibleSplitPreview.top}px, 0)`,
+          }}
+        >
+          <ScissorsGlyph />
+          <div className="split-cut-guide-line" />
+        </div>
+      ) : null}
+      {snipBurst ? (
+        <div
+          key={snipBurst.key}
+          className="split-cut-guide is-snipping"
+          aria-hidden="true"
+          style={{
+            height: `${snipBurst.height}px`,
+            transform: `translate3d(${snipBurst.x}px, ${snipBurst.top}px, 0)`,
+          }}
+        >
+          <ScissorsGlyph />
+          <div className="split-cut-guide-line" />
+        </div>
+      ) : null}
       {visibleLookup ? (
         <WordPopover
           query={visibleLookup.query}

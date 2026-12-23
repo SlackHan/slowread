@@ -2,6 +2,7 @@
    Reader Canvas & Paper Lift Craft (Editorial & Magazine)
    ========================================================= */
 .article-body {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 32px;
@@ -55,7 +56,7 @@
   padding-top: 15px;
   padding-bottom: 15px;
   margin-top: 8px;
-  margin-bottom: 8px;
+  margin-bottom: 24px;
   transform: none;
   transition:
     background-color var(--dur-open) var(--ease-open),
@@ -163,11 +164,16 @@
 }
 
 .sentence-edit-actions {
+  position: absolute;
+  top: 100%;
+  right: 22px;
+  z-index: 3;
   display: flex;
   justify-content: flex-end;
-  gap: 10px;
-  margin-top: 6px;
+  gap: 12px;
+  padding-top: 6px;
   opacity: 0;
+  pointer-events: none;
   transition: opacity var(--dur-micro, 160ms) var(--ease-open);
 }
 
@@ -175,8 +181,10 @@
 .sentence-block.is-active:focus-within .sentence-edit-actions,
 .paragraph:hover .sentence-edit-actions,
 .paragraph:focus-within .sentence-edit-actions,
+.sentence-edit-actions.has-undo,
 .article-body.is-splitting .sentence-edit-actions {
   opacity: 1;
+  pointer-events: auto;
 }
 
 .quiet-edit-btn {
@@ -207,9 +215,62 @@
   border-radius: 4px;
 }
 
+.quiet-undo-btn {
+  color: var(--accent);
+}
+
 .article-body.is-splitting .sentence-block.is-active .sentence-trigger,
 .article-body.is-splitting .inline-sentence.is-active {
-  cursor: text;
+  cursor: col-resize;
+}
+
+.split-cut-guide {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 8;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: translate3d(0, 0, 0);
+  transition:
+    transform 72ms var(--ease-open),
+    opacity var(--dur-micro, 160ms) var(--ease-open);
+  color: var(--accent);
+}
+
+.split-cut-guide-scissors {
+  position: absolute;
+  top: -14px;
+  left: 50%;
+  transform: translateX(-50%);
+  opacity: 0.88;
+}
+
+.split-cut-guide-line {
+  width: 0;
+  height: 100%;
+  border-left: 1.5px dashed color-mix(in srgb, var(--accent) 78%, transparent);
+}
+
+@keyframes splitSnipPulse {
+  0% {
+    opacity: 0.95;
+    scale: 1 1;
+  }
+  100% {
+    opacity: 0;
+    scale: 1 1.18;
+  }
+}
+
+.split-cut-guide.is-snipping {
+  animation: splitSnipPulse 240ms var(--ease-open) forwards;
+}
+
+.split-cut-guide.is-snipping .split-cut-guide-line {
+  border-left-style: solid;
 }
 
 /* Whisper-quiet underline cue when translations are hidden */
@@ -437,7 +498,7 @@
 .para-drawer-shell {
   position: relative;
   margin: 12px 0 32px;
-  padding: 15px 22px 15px 24px;
+  padding: 15px 22px;
   border-radius: 20px;
   background-color: var(--card-lift);
   box-shadow: var(--elevation-lift);
@@ -445,42 +506,9 @@
   transition: transform var(--dur-close) var(--ease-close);
 }
 
-/* Whisper-quiet ink-fade marginalia accent bar tying the slip to the highlighted sentence */
-.para-drawer-shell::before {
-  content: "";
-  position: absolute;
-  left: 10px;
-  top: 16px;
-  bottom: 16px;
-  width: 2px;
-  border-radius: 999px;
-  background: linear-gradient(
-    180deg,
-    transparent 0%,
-    var(--rule-accent, var(--note-rule)) 26%,
-    var(--rule-accent, var(--note-rule)) 74%,
-    transparent 100%
-  );
-  opacity: 0;
-  transform: scaleY(0.35);
-  transform-origin: center top;
-  pointer-events: none;
-  transition:
-    opacity var(--dur-close) var(--ease-close),
-    transform var(--dur-close) var(--ease-close);
-}
-
 .para-drawer-collapse.is-open .para-drawer-shell {
   transform: none;
   transition: transform var(--dur-open) var(--ease-spring-soft, var(--ease-open));
-}
-
-.para-drawer-collapse.is-open .para-drawer-shell::before {
-  opacity: 1;
-  transform: scaleY(1);
-  transition:
-    opacity var(--dur-open) var(--ease-open) 45ms,
-    transform var(--dur-open) var(--ease-spring-soft, var(--ease-open)) 45ms;
 }
 
 .para-drawer-shell .editor-form {
@@ -488,7 +516,9 @@
 }
 
 .para-drawer-shell .sentence-edit-actions {
-  margin-top: 8px;
+  top: 100%;
+  right: 22px;
+  padding-top: 6px;
 }
 
 /* =========================================================
@@ -525,10 +555,13 @@
     transition: opacity 140ms ease;
   }
 
-  .para-drawer-shell::before,
-  .para-drawer-collapse.is-open .para-drawer-shell::before {
-    transform: scaleY(1);
-    transition: opacity 140ms ease;
+  .split-cut-guide {
+    transition: none;
+  }
+
+  .split-cut-guide.is-snipping {
+    animation: none;
+    opacity: 0;
   }
 }
 
@@ -549,10 +582,6 @@
     border: 1px solid CanvasText;
   }
 
-  .para-drawer-shell::before {
-    background: CanvasText;
-  }
-
   .inline-sentence.is-active {
     outline: 1px solid Highlight;
     outline-offset: 1px;
@@ -560,9 +589,14 @@
 }
 
 @media (hover: none) {
+  .sentence-block.is-active {
+    margin-bottom: 24px;
+  }
+
   .sentence-block.is-active .sentence-edit-actions,
   .paragraph .sentence-edit-actions {
     opacity: 1;
+    pointer-events: auto;
   }
 }
 
@@ -577,11 +611,16 @@
     border-radius: 18px;
   }
 
+  .sentence-edit-actions,
+  .para-drawer-shell .sentence-edit-actions {
+    right: 14px;
+  }
+
   .sentence-block.is-active {
     padding-top: 14px;
     padding-bottom: 14px;
     margin-top: 6px;
-    margin-bottom: 6px;
+    margin-bottom: 24px;
   }
 
   .para-drawer-collapse {
@@ -598,13 +637,7 @@
 
   .para-drawer-shell {
     margin: 10px 0 28px;
-    padding: 14px 18px 14px 20px;
+    padding: 14px 18px;
     border-radius: 18px;
-  }
-
-  .para-drawer-shell::before {
-    left: 9px;
-    top: 15px;
-    bottom: 15px;
   }
 }

@@ -5,8 +5,11 @@ import {
   joinBackTranslations,
   joinSentenceTexts,
   joinTranslations,
+  listSplitBoundaries,
   mergeAdjacentSentences,
+  restoreArticleSentences,
   SentenceEditError,
+  snapSplitOffset,
   splitSentenceAtOffset,
 } from './sentenceEdit.ts';
 
@@ -220,5 +223,95 @@ describe('splitSentenceAtOffset', () => {
     expect(`${result.paragraphs[0][0].text} ${result.paragraphs[0][1].text}`.replace(/\s+/g, ' ')).toBe(
       long.trim(),
     );
+  });
+
+  it('snaps split offsets to word or punctuation boundaries and never inside a word', () => {
+    const text = 'Deep reading is not a passive download. When we pause, nuance returns.';
+    const boundaries = listSplitBoundaries(text);
+    expect(boundaries.length).toBeGreaterThan(4);
+
+    // Click inside "not" -> must snap to before "not" or after "not", never splitting the word
+    const notStart = text.indexOf('not');
+    const leftSnap = snapSplitOffset(text, notStart + 1);
+    const rightSnap = snapSplitOffset(text, notStart + 2);
+    expect(leftSnap).not.toBeNull();
+    expect(rightSnap).not.toBeNull();
+    expect(text.slice(0, leftSnap!.offset).trim()).toBe('Deep reading is');
+    expect(text.slice(leftSnap!.offset).trim()).toMatch(/^not /);
+    expect(text.slice(0, rightSnap!.offset).trim()).toBe('Deep reading is not');
+    expect(text.slice(rightSnap!.offset).trim()).toMatch(/^a /);
+
+    // Clicking on punctuation end snaps cleanly after "download."
+    const dotIdx = text.indexOf('download.') + 'download'.length;
+    const sentSnap = snapSplitOffset(text, dotIdx);
+    expect(sentSnap).not.toBeNull();
+    expect(text.slice(0, sentSnap!.offset).trim()).toBe('Deep reading is not a passive download.');
+    expect(text.slice(sentSnap!.offset).trim()).toBe('When we pause, nuance returns.');
+
+    // Tight em-dash allows splitting cleanly when bordered by words
+    const dashText = 'science—including cognitive';
+    const dashSnap = snapSplitOffset(dashText, dashText.indexOf('—'));
+    expect(dashSnap).not.toBeNull();
+    expect(['science', 'science—']).toContain(dashText.slice(0, dashSnap!.offset).trim());
+
+    // Single unspaced word has no valid interior split boundary
+    expect(snapSplitOffset('unbreakable', 5)).toBeNull();
+  });
+
+  it('restores a pre-merge snapshot with exact separate translations and validates integrity', () => {
+    const original = articleOf(
+      [['First sentence.', 'Second sentence.'], ['Third.']],
+      { 'p0-s0': '第一句。', 'p0-s1': '第二句。', 'p1-s0': '第三句。' },
+      { 'p0-s0': 'First.', 'p0-s1': 'Second.' },
+    );
+    const merged = mergeAdjacentSentences(original, 'p0-s0');
+    expect(merged.paragraphs[0]).toHaveLength(1);
+    expect(merged.translations['p0-s0']).toBe('第一句。第二句。');
+
+    const restored = restoreArticleSentences(merged, {
+      paragraphs: original.paragraphs,
+      translations: original.translations,
+      backTranslations: original.backTranslations,
+      activeId: 'p0-s1',
+    });
+    expect(restored.paragraphs).toEqual(original.paragraphs);
+    expect(restored.translations).toEqual(original.translations);
+    expect(restored.backTranslations).toEqual(original.backTranslations);
+    expect(restored.activeId).toBe('p0-s1');
+
+    // Rejects text tampering
+    expect(() =>
+      restoreArticleSentences(merged, {
+        paragraphs: [[{ id: 'p0-s0', text: 'Completely different.' }], original.paragraphs[1]],
+        translations: {},
+        activeId: 'p0-s0',
+      }),
+    ).toThrow(/does not match article/);
+
+    // Rejects unknown sentence IDs and non-sequential IDs
+    expect(() =>
+      restoreArticleSentences(merged, {
+        paragraphs: original.paragraphs,
+        translations: { 'p9-s9': 'Bad' },
+        activeId: 'p0-s0',
+      }),
+    ).toThrow(/Unknown sentence ID/);
+
+    expect(() =>
+      restoreArticleSentences(merged, {
+        paragraphs: [[{ id: 'p0-s1', text: 'First sentence.' }, { id: 'p0-s0', text: 'Second sentence.' }], original.paragraphs[1]],
+        translations: {},
+        activeId: 'p0-s0',
+      }),
+    ).toThrow(/sequential/);
+
+    // Rejects missing activeId
+    expect(() =>
+      restoreArticleSentences(merged, {
+        paragraphs: original.paragraphs,
+        translations: {},
+        activeId: 'p0-s9',
+      }),
+    ).toThrow(/activeId/);
   });
 });

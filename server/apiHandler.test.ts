@@ -304,6 +304,54 @@ describe('API Handler', () => {
     });
     expect(badBodyRes.status).toBe(400);
 
+    // Restore round-trip recovers separate translations after merge
+    const beforeMergeRes = await fetch(`${baseUrl}/api/articles/${articleId}`);
+    const beforeMergeJson = (await beforeMergeRes.json()) as {
+      article: {
+        paragraphs: Array<Array<{ id: string; text: string }>>;
+        translations: Record<string, string>;
+        backTranslations?: Record<string, string>;
+      };
+    };
+    const restoreRes = await fetch(`${baseUrl}/api/articles/${articleId}/sentences`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'restore',
+        paragraphs: beforeMergeJson.article.paragraphs,
+        translations: { 'p0-s0': '阿尔法。', 'p0-s1': '贝塔。' },
+        backTranslations: { 'p0-s0': 'Alpha.' },
+        activeId: 'p0-s1',
+      }),
+    });
+    expect(restoreRes.status).toBe(200);
+    const restoreJson = (await restoreRes.json()) as {
+      article: {
+        paragraphs: Array<Array<{ id: string; text: string }>>;
+        translations: Record<string, string>;
+        backTranslations?: Record<string, string>;
+      };
+      activeId: string;
+    };
+    expect(restoreJson.activeId).toBe('p0-s1');
+    expect(restoreJson.article.translations).toEqual({
+      'p0-s0': '阿尔法。',
+      'p0-s1': '贝塔。',
+    });
+    expect(restoreJson.article.backTranslations).toEqual({ 'p0-s0': 'Alpha.' });
+
+    const tamperedRestoreRes = await fetch(`${baseUrl}/api/articles/${articleId}/sentences`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'restore',
+        paragraphs: [[{ id: 'p0-s0', text: 'Rewritten.' }], [{ id: 'p1-s0', text: 'Gamma sentence.' }]],
+        translations: {},
+        activeId: 'p0-s0',
+      }),
+    });
+    expect(tamperedRestoreRes.status).toBe(400);
+
     const methodRes = await fetch(`${baseUrl}/api/articles/${articleId}/sentences`, {
       method: 'PATCH',
     });
