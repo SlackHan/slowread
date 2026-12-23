@@ -340,10 +340,7 @@ export function ArticleReader({
     wordLookupOpenRef.current = visibleLookup !== null;
   }, [visibleLookup]);
 
-  const splitScope = `${articleId}\0${activeId ?? ''}\0${layout}\0${visibility}\0${
-    isDialogOpen ? '1' : '0'
-  }\0${paragraphs.map((paragraph) => paragraph.map((sentence) => `${sentence.id}:${sentence.text}`).join('|')).join('/')}`;
-  const splitMode = splitArmedScope === splitScope;
+  const splitMode = splitArmedScope === lookupScope;
 
   useEffect(() => {
     splitModeRef.current = splitMode;
@@ -809,22 +806,23 @@ export function ArticleReader({
       if (e.isComposing || e.keyCode === 229) return false;
       if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return false;
 
-      const key = e.key.toLowerCase();
-      if (key === 'm') {
+      const isMergeKey = e.code === 'KeyM' || e.key.toLowerCase() === 'm';
+      const isSplitKey = e.code === 'KeyS' || e.key.toLowerCase() === 's';
+      if (isMergeKey) {
         e.preventDefault();
         if (canMergeSentence(paragraphs, activeId)) {
           onMergeSentence(activeId);
         }
         return true;
       }
-      if (key === 's') {
+      if (isSplitKey) {
         e.preventDefault();
-        setSplitArmedScope((prev) => (prev === splitScope ? null : splitScope));
+        setSplitArmedScope((prev) => (prev === lookupScope ? null : lookupScope));
         return true;
       }
       return false;
     },
-    [activeId, isDialogOpen, onMergeSentence, paragraphs, splitScope, structureBusy],
+    [activeId, isDialogOpen, lookupScope, onMergeSentence, paragraphs, structureBusy],
   );
 
   useEffect(() => {
@@ -929,18 +927,6 @@ export function ArticleReader({
                 })}
               </p>
 
-              {isDrawerOpen && activeSentence ? (
-                <SentenceEditActions
-                  canMerge={canMergeSentence(paragraphs, activeSentence.id)}
-                  splitting={splitMode}
-                  disabled={structureBusy}
-                  onMerge={() => onMergeSentence(activeSentence.id)}
-                  onToggleSplit={() =>
-                    setSplitArmedScope((prev) => (prev === splitScope ? null : splitScope))
-                  }
-                />
-              ) : null}
-
               <div
                 className={`para-drawer-collapse${isDrawerOpen ? ' is-open' : ''}`}
                 aria-hidden={!isDrawerOpen}
@@ -1005,6 +991,19 @@ export function ArticleReader({
                         下一句
                       </button>
                     </form>
+                    {isDrawerOpen && activeSentence ? (
+                      <SentenceEditActions
+                        canMerge={canMergeSentence(paragraphs, activeSentence.id)}
+                        splitting={splitMode}
+                        disabled={structureBusy}
+                        onMerge={() => onMergeSentence(activeSentence.id)}
+                        onToggleSplit={() =>
+                          setSplitArmedScope((prev) =>
+                            prev === lookupScope ? null : lookupScope,
+                          )
+                        }
+                      />
+                    ) : null}
                   </div>
                 </div>
               </div>
@@ -1053,20 +1052,6 @@ export function ArticleReader({
                   >
                     <span className="sentence-text" lang="en">{sentence.text}</span>
                   </div>
-
-                  {isActive ? (
-                    <SentenceEditActions
-                      canMerge={canMergeSentence(paragraphs, sentence.id)}
-                      splitting={splitMode}
-                      disabled={structureBusy}
-                      onMerge={() => onMergeSentence(sentence.id)}
-                      onToggleSplit={() =>
-                        setSplitArmedScope((prev) =>
-                          prev === splitScope ? null : splitScope,
-                        )
-                      }
-                    />
-                  ) : null}
 
                   <div
                     className={`unified-slot${slotVisible ? ' is-open' : ''}`}
@@ -1131,6 +1116,20 @@ export function ArticleReader({
                       </form>
                     </div>
                   </div>
+
+                  {isActive ? (
+                    <SentenceEditActions
+                      canMerge={canMergeSentence(paragraphs, sentence.id)}
+                      splitting={splitMode}
+                      disabled={structureBusy}
+                      onMerge={() => onMergeSentence(sentence.id)}
+                      onToggleSplit={() =>
+                        setSplitArmedScope((prev) =>
+                          prev === lookupScope ? null : lookupScope,
+                        )
+                      }
+                    />
+                  ) : null}
                 </div>
               );
             })}

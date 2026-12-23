@@ -414,6 +414,10 @@
   padding-top: 0;
 }
 
+.para-drawer-shell .sentence-edit-actions {
+  margin-top: 8px;
+}
+
 /* =========================================================
    4. Reduced Motion, Forced Colors & Responsive
    ========================================================= */

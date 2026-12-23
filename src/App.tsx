@@ -216,6 +216,7 @@ export function App() {
     useState<LibraryTab>('list');
   const [isWindowDragging, setIsWindowDragging] = useState(false);
   const [structureBusy, setStructureBusy] = useState(false);
+  const structureBusyRef = useRef(false);
 
   const pendingPatchesRef = useRef<Map<string, Record<string, string>>>(new Map());
   const inFlightSavesRef = useRef<Map<string, Promise<void>>>(new Map());
@@ -682,20 +683,23 @@ export function App() {
 
   const handleSentenceEdit = useCallback(
     async (payload: SentenceEditRequest) => {
-      if (!article || structureBusy) return;
+      if (!article || structureBusyRef.current) return;
 
-      await flushPendingSave();
-      if (
-        saveErrorsRef.current.has(article.id) ||
-        pendingPatchesRef.current.has(article.id)
-      ) {
-        setNoticeError('请先保存当前译文，再调整句子');
-        return;
-      }
-
+      structureBusyRef.current = true;
       setStructureBusy(true);
-      setNoticeError(null);
       try {
+        await flushPendingSave();
+        if (
+          saveErrorsRef.current.has(article.id) ||
+          pendingPatchesRef.current.has(article.id)
+        ) {
+          if (activeArticleIdRef.current === article.id) {
+            setNoticeError('请先保存当前译文，再调整句子');
+          }
+          return;
+        }
+
+        setNoticeError(null);
         const result = await editSentences(article.id, payload);
         if (activeArticleIdRef.current !== article.id) return;
         setArticle(result.article);
@@ -710,12 +714,15 @@ export function App() {
         });
         bumpLookupResetToken();
       } catch (err) {
-        setNoticeError(err instanceof Error ? err.message : '无法调整句子');
+        if (activeArticleIdRef.current === article.id) {
+          setNoticeError(err instanceof Error ? err.message : '无法调整句子');
+        }
       } finally {
+        structureBusyRef.current = false;
         setStructureBusy(false);
       }
     },
-    [article, bumpLookupResetToken, flushPendingSave, structureBusy],
+    [article, bumpLookupResetToken, flushPendingSave],
   );
 
   const handleMergeSentence = useCallback(
@@ -734,7 +741,7 @@ export function App() {
 
   const handleTranslationChange = useCallback(
     (sentenceId: string, value: string) => {
-      if (!article || structureBusy) return;
+      if (!article || structureBusyRef.current) return;
 
       setTranslations((prev) => ({ ...prev, [sentenceId]: value }));
 
@@ -752,7 +759,7 @@ export function App() {
         void flushPendingSave();
       }, SAVE_DEBOUNCE_MS);
     },
-    [article, flushPendingSave, structureBusy],
+    [article, flushPendingSave],
   );
 
   const handleSelectArticle = useCallback(
