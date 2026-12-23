@@ -416,4 +416,51 @@ describe('ArticleStorage', () => {
       storage.patchTranslations(SAMPLE_ARTICLE_ID, JSON.parse('{"__proto__":"x"}')),
     ).rejects.toMatchObject({ name: 'StorageError', statusCode: 400 });
   });
+
+  it('persists GitHub remoteSource metadata on imported articles and summaries', async () => {
+    await storage.init();
+    const imported = await storage.saveImportedArticle({
+      id: 'exam-2025-english1-text1',
+      title: '2025 Text 1',
+      paragraphs: [[{ id: 'p0-s0', text: 'Hello world.' }]],
+      translations: { 'p0-s0': '你好，世界。' },
+      remoteSource: {
+        provider: 'github',
+        repo: 'SlackHan/slowread-library',
+        remoteId: 'exam-2025-english1-text1',
+        updatedAt: '2026-12-23',
+        category: 'exam',
+      },
+      createdAt: '2026-12-23T00:00:00.000Z',
+      updatedAt: '2026-12-23T00:00:00.000Z',
+    });
+
+    const loaded = await storage.getArticle(imported.id);
+    expect(loaded?.remoteSource?.remoteId).toBe('exam-2025-english1-text1');
+    expect(loaded?.translations['p0-s0']).toBe('你好，世界。');
+
+    const summaries = await storage.listArticles();
+    const summary = summaries.find((item) => item.id === imported.id);
+    expect(summary?.remoteSource).toEqual(imported.remoteSource);
+
+    const found = await storage.findArticleByRemoteSource(
+      'SlackHan/slowread-library',
+      'exam-2025-english1-text1',
+    );
+    expect(found?.id).toBe(imported.id);
+
+    const foundByCase = await storage.findArticleByRemoteSource(
+      'slackhan/slowread-library',
+      'exam-2025-english1-text1',
+    );
+    expect(foundByCase?.id).toBe(imported.id);
+
+    const restored = await storage.editSentences(imported.id, {
+      action: 'restore',
+      paragraphs: imported.paragraphs,
+      translations: imported.translations,
+      activeId: 'p0-s0',
+    });
+    expect(restored?.article.remoteSource).toEqual(imported.remoteSource);
+  });
 });

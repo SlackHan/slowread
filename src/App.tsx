@@ -26,7 +26,7 @@ import {
 import type { LibraryTab } from './components/LibrarySheet.tsx';
 import { getIsMac, TopBar } from './components/TopBar.tsx';
 import type { LayoutMode, VisibilityMode } from './components/TopBar.tsx';
-import { countReviewStats } from './lib/reviewMode.ts';
+import { collectSentenceIds, countReviewStats } from './lib/reviewMode.ts';
 import type {
   Article,
   ArticleSentence,
@@ -136,6 +136,7 @@ function articleToSummary(article: Article): ArticleSummary {
     translatedCount,
     createdAt: article.createdAt,
     updatedAt: article.updatedAt,
+    ...(article.remoteSource ? { remoteSource: article.remoteSource } : {}),
   };
 }
 
@@ -273,6 +274,9 @@ export function App() {
   const reviewModeActive = reviewMode && reviewableCount > 0;
 
   const pendingPatchesRef = useRef<Map<string, Record<string, string>>>(new Map());
+  const heldTranslationPatchesRef = useRef<Map<string, Record<string, string>>>(
+    new Map(),
+  );
   const pendingBackPatchesRef = useRef<Map<string, Record<string, string>>>(
     new Map(),
   );
@@ -1172,6 +1176,126 @@ export function App() {
     [flushPendingSave, syncSaveErrorUI],
   );
 
+  const handleGithubImported = useCallback(async (imported: Article) => {
+    const summary = articleToSummary(imported);
+    setArticles((prev) =>
+      sortSummariesByUpdated([
+        summary,
+        ...prev.filter((item) => item.id !== summary.id),
+      ]),
+    );
+  }, []);
+
+  const dropStaleTranslationPatches = useCallback(
+    (articleId: string) => {
+      pendingPatchesRef.current.delete(articleId);
+      translationSaveErrorsRef.current.delete(articleId);
+      syncSaveErrorUI();
+    },
+    [syncSaveErrorUI],
+  );
+
+  const restoreHeldTranslationPatches = useCallback((articleId: string) => {
+    const held = heldTranslationPatchesRef.current.get(articleId);
+    if (!held) return;
+    heldTranslationPatchesRef.current.delete(articleId);
+    const current = pendingPatchesRef.current.get(articleId);
+    pendingPatchesRef.current.set(articleId, { ...held, ...(current ?? {}) });
+  }, []);
+
+  const handleGithubBeforeUpdate = useCallback(
+    async (localArticleId: string) => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+
+      const inFlightTranslations = inFlightSavesRef.current.get(localArticleId);
+      if (inFlightTranslations) {
+        await inFlightTranslations.catch(() => {});
+      }
+
+      const pending = pendingPatchesRef.current.get(localArticleId);
+      if (pending && Object.keys(pending).length > 0) {
+        heldTranslationPatchesRef.current.set(localArticleId, { ...pending });
+        pendingPatchesRef.current.delete(localArticleId);
+      }
+
+      await flushBackArticle(localArticleId);
+      const inFlightBack = inFlightBackSavesRef.current.get(localArticleId);
+      if (inFlightBack) {
+        await inFlightBack.catch(() => {});
+      }
+
+      if (
+        backTranslationSaveErrorsRef.current.has(localArticleId) ||
+        pendingBackPatchesRef.current.has(localArticleId)
+      ) {
+        restoreHeldTranslationPatches(localArticleId);
+        throw new Error('请先保存当前回译，再更新文章');
+      }
+
+      if (
+        pendingPatchesRef.current.size > 0 ||
+        pendingBackPatchesRef.current.size > 0
+      ) {
+        saveTimerRef.current = window.setTimeout(() => {
+          void flushPendingSave();
+        }, SAVE_DEBOUNCE_MS);
+      }
+    },
+    [flushBackArticle, flushPendingSave, restoreHeldTranslationPatches],
+  );
+
+  const handleGithubUpdateFailed = useCallback(
+    (localArticleId: string) => {
+      restoreHeldTranslationPatches(localArticleId);
+      if (
+        pendingPatchesRef.current.size > 0 ||
+        pendingBackPatchesRef.current.size > 0
+      ) {
+        if (saveTimerRef.current !== null) {
+          window.clearTimeout(saveTimerRef.current);
+        }
+        saveTimerRef.current = window.setTimeout(() => {
+          void flushPendingSave();
+        }, SAVE_DEBOUNCE_MS);
+      }
+    },
+    [flushPendingSave, restoreHeldTranslationPatches],
+  );
+
+  const handleGithubUpdated = useCallback(
+    async (updated: Article) => {
+      heldTranslationPatchesRef.current.delete(updated.id);
+      dropStaleTranslationPatches(updated.id);
+      setStructureUndoByArticle((prev) => {
+        if (!(updated.id in prev)) return prev;
+        const next = { ...prev };
+        delete next[updated.id];
+        return next;
+      });
+      const summary = articleToSummary(updated);
+      setArticles((prev) =>
+        sortSummariesByUpdated([
+          summary,
+          ...prev.filter((item) => item.id !== summary.id),
+        ]),
+      );
+      if (activeArticleIdRef.current !== updated.id) return;
+
+      setArticle(updated);
+      setTranslations(updated.translations);
+      setBackTranslations(updated.backTranslations ?? {});
+      setActiveId((current) => {
+        if (!current) return current;
+        return collectSentenceIds(updated.paragraphs).has(current) ? current : null;
+      });
+      bumpLookupResetToken();
+    },
+    [bumpLookupResetToken, dropStaleTranslationPatches],
+  );
+
   const handleDeleteArticle = useCallback(
     async (id: string) => {
       const pendingBackup = pendingPatchesRef.current.get(id);
@@ -1634,6 +1758,10 @@ export function App() {
         onSelectArticle={(id) => void handleSelectArticle(id)}
         onCreateArticle={handleCreateArticle}
         onDeleteArticle={handleDeleteArticle}
+        onGithubImported={handleGithubImported}
+        onGithubBeforeUpdate={handleGithubBeforeUpdate}
+        onGithubUpdateFailed={handleGithubUpdateFailed}
+        onGithubUpdated={handleGithubUpdated}
       />
 
       {isWindowDragging ? (

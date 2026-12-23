@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { SentenceEditRequest } from '../src/types/article.ts';
 import { DictionaryError, LocalDictionary, normalizeQuery } from './dictionary.ts';
+import { GithubLibrary, GithubLibraryError } from './githubLibrary.ts';
 import { ArticleStorage, StorageError } from './storage.ts';
 
 const MAX_BODY_BYTES = 5 * 1024 * 1024; // 5 MiB
@@ -15,6 +16,27 @@ function sendJson(res: ServerResponse, statusCode: number, body: unknown): void 
     res.setHeader('Connection', 'close');
   }
   res.end(payload);
+}
+
+function redactSecret(text: string, secret: string | undefined): string {
+  if (!secret) return text;
+  return text.split(secret).join('[redacted]');
+}
+
+function redactUnknown(value: unknown, secret: string | undefined): unknown {
+  if (!secret) return value;
+  if (typeof value === 'string') return redactSecret(value, secret);
+  if (value instanceof Error) {
+    const copy = new Error(redactSecret(value.message, secret));
+    copy.name = value.name;
+    if (value.stack) copy.stack = redactSecret(value.stack, secret);
+    return copy;
+  }
+  try {
+    return redactSecret(JSON.stringify(value), secret);
+  } catch {
+    return '[unserializable error]';
+  }
 }
 
 function asJsonObject(value: unknown): Record<string, unknown> {
@@ -57,6 +79,7 @@ export type ApiRequestHandler = (
 export function createApiHandler(
   storage: ArticleStorage,
   dictionary: LocalDictionary = new LocalDictionary(),
+  githubLibrary: GithubLibrary = new GithubLibrary({ storage }),
 ): ApiRequestHandler {
   return async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
     const rawUrl = req.url ?? '/';
@@ -90,6 +113,86 @@ export function createApiHandler(
         }
         const entry = dictionary.lookup(query);
         sendJson(res, 200, { query, entry });
+        return true;
+      }
+
+      // GET/PUT /api/github-library/config
+      if (pathname === '/api/github-library/config') {
+        if (method === 'GET') {
+          const config = await githubLibrary.getPublicConfig();
+          sendJson(res, 200, config);
+          return true;
+        }
+        if (method === 'PUT') {
+          const body = asJsonObject(await readJsonBody(req));
+          const config = await githubLibrary.updateConfig({
+            repo: body.repo as string,
+            token: body.token as string | undefined,
+            clearToken: body.clearToken as boolean | undefined,
+          });
+          sendJson(res, 200, config);
+          return true;
+        }
+        sendJson(res, 405, { error: 'Method not allowed' });
+        return true;
+      }
+
+      // GET /api/github-library/index
+      if (pathname === '/api/github-library/index') {
+        if (method !== 'GET') {
+          sendJson(res, 405, { error: 'Method not allowed' });
+          return true;
+        }
+        const index = await githubLibrary.fetchIndex();
+        sendJson(res, 200, index);
+        return true;
+      }
+
+      // POST /api/github-library/import
+      if (pathname === '/api/github-library/import') {
+        if (method !== 'POST') {
+          sendJson(res, 405, { error: 'Method not allowed' });
+          return true;
+        }
+        const body = asJsonObject(await readJsonBody(req));
+        if (typeof body.id !== 'string') {
+          sendJson(res, 400, { error: '文章 ID 无效' });
+          return true;
+        }
+        if (typeof body.repo !== 'string') {
+          sendJson(res, 400, { error: '仓库名格式无效，请使用 owner/repo' });
+          return true;
+        }
+        const article = await githubLibrary.importArticle(
+          body.id,
+          typeof body.updatedAt === 'string' ? body.updatedAt : undefined,
+          body.repo,
+        );
+        sendJson(res, 201, { article });
+        return true;
+      }
+
+      // POST /api/github-library/update
+      if (pathname === '/api/github-library/update') {
+        if (method !== 'POST') {
+          sendJson(res, 405, { error: 'Method not allowed' });
+          return true;
+        }
+        const body = asJsonObject(await readJsonBody(req));
+        if (typeof body.id !== 'string') {
+          sendJson(res, 400, { error: '文章 ID 无效' });
+          return true;
+        }
+        if (typeof body.repo !== 'string') {
+          sendJson(res, 400, { error: '仓库名格式无效，请使用 owner/repo' });
+          return true;
+        }
+        const article = await githubLibrary.updateArticle(
+          body.id,
+          typeof body.updatedAt === 'string' ? body.updatedAt : undefined,
+          body.repo,
+        );
+        sendJson(res, 200, { article });
         return true;
       }
 
@@ -215,11 +318,16 @@ export function createApiHandler(
         sendJson(res, err.statusCode, { error: err.message });
         return true;
       }
+      if (err instanceof GithubLibraryError) {
+        sendJson(res, err.statusCode, { error: err.message });
+        return true;
+      }
       if (err instanceof URIError) {
         sendJson(res, 400, { error: 'Malformed URL' });
         return true;
       }
-      console.error('[api] unexpected error:', err);
+      const token = await githubLibrary.peekStoredToken().catch(() => undefined);
+      console.error('[api] unexpected error:', redactUnknown(err, token));
       sendJson(res, 500, { error: 'Internal server error' });
       return true;
     }

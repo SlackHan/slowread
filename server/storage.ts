@@ -27,6 +27,7 @@ import type {
   SentenceEditRequest,
   SentenceEditResponse,
 } from '../src/types/article.ts';
+import { parseRemoteSourceMeta } from '../src/lib/githubLibrary.ts';
 
 export const ARTICLE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 export const SAMPLE_ARTICLE_ID = 'sample-slow-reading';
@@ -84,7 +85,7 @@ function countArticleStats(article: Article): {
 
 function toSummary(article: Article): ArticleSummary {
   const { sentenceCount, translatedCount } = countArticleStats(article);
-  return {
+  const summary: ArticleSummary = {
     id: article.id,
     title: article.title,
     sentenceCount,
@@ -92,6 +93,10 @@ function toSummary(article: Article): ArticleSummary {
     createdAt: article.createdAt,
     updatedAt: article.updatedAt,
   };
+  if (article.remoteSource) {
+    summary.remoteSource = article.remoteSource;
+  }
+  return summary;
 }
 
 function generateArticleId(title: string): string {
@@ -111,6 +116,25 @@ function isNodeError(err: unknown, code: string): boolean {
     'code' in err &&
     (err as { code?: string }).code === code
   );
+}
+
+export async function renameWithRetry(from: string, to: string): Promise<void> {
+  const delays = [40, 100, 200];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await rename(from, to);
+      return;
+    } catch (err) {
+      const retryable =
+        isNodeError(err, 'EPERM') ||
+        isNodeError(err, 'EBUSY') ||
+        isNodeError(err, 'EACCES');
+      if (!retryable || attempt >= delays.length) {
+        throw err;
+      }
+      await new Promise((r) => setTimeout(r, delays[attempt]));
+    }
+  }
 }
 
 export class ArticleStorage {
@@ -189,22 +213,7 @@ export class ArticleStorage {
   }
 
   private async renameWithRetry(from: string, to: string): Promise<void> {
-    const delays = [40, 100, 200];
-    for (let attempt = 0; ; attempt++) {
-      try {
-        await rename(from, to);
-        return;
-      } catch (err) {
-        const retryable =
-          isNodeError(err, 'EPERM') ||
-          isNodeError(err, 'EBUSY') ||
-          isNodeError(err, 'EACCES');
-        if (!retryable || attempt >= delays.length) {
-          throw err;
-        }
-        await new Promise((r) => setTimeout(r, delays[attempt]));
-      }
-    }
+    await renameWithRetry(from, to);
   }
 
   private withArticleLock<T>(id: string, task: () => Promise<T>): Promise<T> {
@@ -298,6 +307,12 @@ export class ArticleStorage {
           Array.isArray(article.backTranslations))
       ) {
         delete article.backTranslations;
+      }
+      const remoteSource = parseRemoteSourceMeta(article.remoteSource);
+      if (remoteSource) {
+        article.remoteSource = remoteSource;
+      } else {
+        delete article.remoteSource;
       }
       return article;
     } catch (err) {
@@ -553,6 +568,73 @@ export class ArticleStorage {
         throw err;
       }
     });
+  }
+
+  async findArticleByRemoteSource(
+    repo: string,
+    remoteId: string,
+  ): Promise<Article | null> {
+    await this.init();
+    const summaries = await this.listArticles();
+    for (const summary of summaries) {
+      const meta = summary.remoteSource;
+      if (
+        meta?.provider === 'github' &&
+        meta.repo.toLowerCase() === repo.toLowerCase() &&
+        meta.remoteId === remoteId
+      ) {
+        return this.getArticle(summary.id);
+      }
+    }
+    return null;
+  }
+
+  async saveImportedArticle(article: Article): Promise<Article> {
+    await this.init();
+    validateArticleId(article.id);
+    if (!parseRemoteSourceMeta(article.remoteSource)) {
+      throw new StorageError('Imported article is missing GitHub provenance', 400);
+    }
+    await this.writeArticleAtomic(article);
+    return article;
+  }
+
+  async replaceImportedArticle(article: Article): Promise<Article> {
+    await this.init();
+    const validId = validateArticleId(article.id);
+    const remoteSource = parseRemoteSourceMeta(article.remoteSource);
+    if (!remoteSource) {
+      throw new StorageError('Imported article is missing GitHub provenance', 400);
+    }
+
+    return this.withArticleLock(validId, async () => {
+      const existing = await this.getArticle(validId);
+      if (!existing) {
+        throw new StorageError('Article not found', 404);
+      }
+      const next: Article = {
+        ...article,
+        id: validId,
+        remoteSource,
+        createdAt: existing.createdAt,
+      };
+      await this.writeArticleAtomic(next);
+      return next;
+    });
+  }
+
+  async allocateUniqueArticleId(title: string, preferredId?: string): Promise<string> {
+    await this.init();
+    if (preferredId && ARTICLE_ID_RE.test(preferredId)) {
+      const existing = await this.getArticle(preferredId);
+      if (!existing) return preferredId;
+    }
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const id = generateArticleId(title);
+      const existing = await this.getArticle(id);
+      if (!existing) return id;
+    }
+    return generateArticleId(`${title}-${Date.now()}`);
   }
 
   async deleteArticle(id: string): Promise<boolean> {
