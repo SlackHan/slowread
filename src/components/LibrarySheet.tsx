@@ -189,6 +189,8 @@ export function LibrarySheet({
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const [tab, setTab] = useState<LibraryTab>(initialTab);
+  const [tabFollowsInitial, setTabFollowsInitial] = useState(true);
+  const visibleTab = tabFollowsInitial ? initialTab : tab;
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
@@ -216,13 +218,6 @@ export function LibrarySheet({
 
     if (open) {
       if (!dialog.open) {
-        if (tab !== initialTab) {
-          setTab(initialTab);
-          return;
-        }
-        setConfirmDeleteId(null);
-        setErrorMsg(null);
-        setIsDragOver(false);
         dialog.removeAttribute('data-closing');
         dialog.showModal();
         const rafId = requestAnimationFrame(() => {
@@ -234,7 +229,7 @@ export function LibrarySheet({
     } else if (dialog.open) {
       void closeTopLayerDialog(dialog);
     }
-  }, [open, initialTab, tab]);
+  }, [open]);
 
   // Auto-focus inline delete confirmation button when revealed
   useEffect(() => {
@@ -254,6 +249,7 @@ export function LibrarySheet({
       setErrorMsg(null);
       setIsDragOver(false);
       setTab('list');
+      setTabFollowsInitial(true);
       onClose();
     };
 
@@ -432,8 +428,9 @@ export function LibrarySheet({
             name={`${idPrefix}-sheet-tab`}
             ariaLabel="文章库切换"
             options={TAB_OPTIONS}
-            value={tab}
+            value={visibleTab}
             onChange={(nextTab) => {
+              setTabFollowsInitial(false);
               setTab(nextTab);
               setConfirmDeleteId(null);
               setErrorMsg(null);
@@ -481,8 +478,8 @@ export function LibrarySheet({
           }
         }}
       >
-        <div className="sheet-tab-panel" key={tab}>
-          {tab === 'list' ? (
+        <div className="sheet-tab-panel" key={visibleTab}>
+          {visibleTab === 'list' ? (
           articles.length > 0 ? (
             <>
               <ul className="article-list">
@@ -600,7 +597,10 @@ export function LibrarySheet({
               <button
                 type="button"
                 className="quiet-link-btn"
-                onClick={() => setTab('import')}
+                onClick={() => {
+                  setTabFollowsInitial(false);
+                  setTab('import');
+                }}
               >
                 导入第一篇英文文章
               </button>

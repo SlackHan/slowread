@@ -63,7 +63,7 @@ async function serveStaticFile(
     return;
   }
 
-  let fileExists = false;
+  let fileExists: boolean;
   try {
     const info = await stat(filePath);
     fileExists = info.isFile();
@@ -116,7 +116,6 @@ async function main(): Promise<void> {
 
   const activeClients = new Set<ServerResponse>();
   let shutdownTimer: NodeJS.Timeout | null = null;
-  let server: ReturnType<typeof createServer>;
 
   const cancelShutdown = () => {
     if (shutdownTimer) {
@@ -138,7 +137,7 @@ async function main(): Promise<void> {
     }, delayMs);
   };
 
-  server = createServer((req, res) => {
+  const server = createServer((req, res) => {
     const pathname = (req.url ?? '/').split('?')[0];
 
     if (pathname === '/api/session' && (req.method ?? 'GET').toUpperCase() === 'GET') {
