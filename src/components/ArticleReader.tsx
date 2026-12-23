@@ -30,6 +30,7 @@ interface ArticleReaderProps {
   visibility: VisibilityMode;
   activeId: string | null;
   isDialogOpen: boolean;
+  lookupResetToken: number;
   onActiveIdChange: (id: string | null) => void;
   onTranslationChange: (sentenceId: string, value: string) => void;
 }
@@ -190,6 +191,12 @@ function readWordAtPoint(
   };
 }
 
+function hasSelectionWithin(container: Element): boolean {
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed || !sel.toString().trim()) return false;
+  return sel.anchorNode !== null && container.contains(sel.anchorNode);
+}
+
 function syncTextareaHeightFallback(el: HTMLTextAreaElement | null): void {
   if (!el || SUPPORTS_FIELD_SIZING) return;
   el.style.height = 'auto';
@@ -204,6 +211,7 @@ export function ArticleReader({
   visibility,
   activeId,
   isDialogOpen,
+  lookupResetToken,
   onActiveIdChange,
   onTranslationChange,
 }: ArticleReaderProps) {
@@ -214,14 +222,21 @@ export function ArticleReader({
     new Map(),
   );
   const paraTextareasRef = useRef<Map<number, HTMLTextAreaElement>>(new Map());
-  const lastDrawerSentenceRef = useRef<Map<number, string>>(new Map());
+  const [lastDrawerSentenceByPIdx, setLastDrawerSentenceByPIdx] = useState<
+    Record<number, string>
+  >({});
   const moveCaretToEndRef = useRef<boolean>(true);
   const isEditorFocusedRef = useRef<boolean>(false);
   const prevActiveIdRef = useRef<string | null>(null);
   const prevIsContinuousRef = useRef<boolean>(isContinuous);
   const drawerBreathAnimRef = useRef<Animation | null>(null);
 
-  const [wordLookup, setWordLookup] = useState<ActiveWordLookup | null>(null);
+  const lookupScope = `${articleId}\0${activeId ?? ''}\0${layout}\0${visibility}\0${isDialogOpen ? '1' : '0'}\0${lookupResetToken}`;
+  const [wordLookup, setWordLookup] = useState<(ActiveWordLookup & { scope: string }) | null>(
+    null,
+  );
+  const visibleLookup =
+    wordLookup !== null && wordLookup.scope === lookupScope ? wordLookup : null;
   const wordLookupOpenRef = useRef(false);
   const lookupSeqRef = useRef(0);
   const lookupAbortRef = useRef<AbortController | null>(null);
@@ -229,8 +244,8 @@ export function ArticleReader({
   const lookupScrollYRef = useRef<number>(0);
 
   useEffect(() => {
-    wordLookupOpenRef.current = wordLookup !== null;
-  }, [wordLookup]);
+    wordLookupOpenRef.current = visibleLookup !== null;
+  }, [visibleLookup]);
 
   const dismissLookup = useCallback(() => {
     lookupSeqRef.current += 1;
@@ -259,6 +274,7 @@ export function ArticleReader({
       setWordLookup({
         query,
         anchorRect,
+        scope: lookupScope,
         state: cached.entry
           ? { status: 'found', entry: cached.entry }
           : { status: 'not-found' },
@@ -275,6 +291,7 @@ export function ArticleReader({
       setWordLookup({
         query,
         anchorRect,
+        scope: lookupScope,
         state: { status: 'loading' },
       });
     }, LOADING_DELAY_MS);
@@ -289,6 +306,7 @@ export function ArticleReader({
         setWordLookup({
           query: res.query,
           anchorRect,
+          scope: lookupScope,
           state: res.entry
             ? { status: 'found', entry: res.entry }
             : { status: 'not-found' },
@@ -304,13 +322,14 @@ export function ArticleReader({
         setWordLookup({
           query,
           anchorRect,
+          scope: lookupScope,
           state:
             err instanceof DictClientError && err.status === 503
               ? { status: 'unavailable' }
               : { status: 'error' },
         });
       });
-  }, []);
+  }, [lookupScope]);
 
   useEffect(() => {
     return () => {
@@ -321,14 +340,21 @@ export function ArticleReader({
     };
   }, []);
 
-  // Dismiss word popover on article, active sentence, mode, or dialog changes
+  // Abort in-flight lookup when article, active sentence, mode, dialog, or reset token changes.
+  // wordLookupOpenRef stays in sync with visibleLookup via the effect above.
   useEffect(() => {
-    dismissLookup();
-  }, [articleId, activeId, layout, visibility, isDialogOpen, dismissLookup]);
+    lookupSeqRef.current += 1;
+    lookupAbortRef.current?.abort();
+    lookupAbortRef.current = null;
+    if (lookupLoadingTimerRef.current !== null) {
+      window.clearTimeout(lookupLoadingTimerRef.current);
+      lookupLoadingTimerRef.current = null;
+    }
+  }, [lookupScope]);
 
   // Dismiss word popover on meaningful scroll or viewport resize
   useEffect(() => {
-    if (!wordLookup) return;
+    if (!visibleLookup) return;
 
     const handleScroll = () => {
       if (Math.abs(window.scrollY - lookupScrollYRef.current) > SCROLL_DISMISS_DELTA_PX) {
@@ -345,7 +371,7 @@ export function ArticleReader({
       window.removeEventListener('scroll', handleScroll);
       window.removeEventListener('resize', handleResize);
     };
-  }, [wordLookup, dismissLookup]);
+  }, [visibleLookup, dismissLookup]);
 
   const { flatSentences, sentenceById } = useMemo(() => {
     const flat: IndexedSentence[] = [];
@@ -366,18 +392,12 @@ export function ArticleReader({
   }, [paragraphs]);
 
   useEffect(() => {
-    lastDrawerSentenceRef.current.clear();
     drawerBreathAnimRef.current?.cancel();
     drawerBreathAnimRef.current = null;
   }, [articleId]);
 
   const activeSentence = activeId !== null ? (sentenceById.get(activeId) ?? null) : null;
 
-  useLayoutEffect(() => {
-    if (activeSentence !== null) {
-      lastDrawerSentenceRef.current.set(activeSentence.pIdx, activeSentence.id);
-    }
-  }, [activeSentence]);
 
   // Fallback textarea auto-height for engines without `field-sizing: content`
   const syncAllVisibleFallbackHeights = useCallback(() => {
@@ -413,9 +433,17 @@ export function ArticleReader({
     (id: string | null, moveCaretToEnd = true) => {
       dismissLookup();
       moveCaretToEndRef.current = moveCaretToEnd;
+      if (id !== null) {
+        const sentence = sentenceById.get(id);
+        if (sentence) {
+          setLastDrawerSentenceByPIdx((prev) =>
+            prev[sentence.pIdx] === id ? prev : { ...prev, [sentence.pIdx]: id },
+          );
+        }
+      }
       onActiveIdChange(id);
     },
-    [onActiveIdChange, dismissLookup],
+    [onActiveIdChange, dismissLookup, sentenceById],
   );
 
   const toggleSentence = useCallback(
@@ -606,7 +634,7 @@ export function ArticleReader({
 
   // Global Esc dismisses an open word popover first, then collapses active sentence
   useEffect(() => {
-    if ((!wordLookup && activeId === null) || isDialogOpen) return;
+    if ((!visibleLookup && activeId === null) || isDialogOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
       if (e.isComposing || e.keyCode === 229) return;
@@ -623,7 +651,7 @@ export function ArticleReader({
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [wordLookup, activeId, isDialogOpen, activate, dismissLookup]);
+  }, [visibleLookup, activeId, isDialogOpen, activate, dismissLookup]);
 
   // Global Tab / Enter when nothing is active selects first untranslated sentence
   useEffect(() => {
@@ -655,12 +683,6 @@ export function ArticleReader({
     document.addEventListener('keydown', handleDocumentKeyDown);
     return () => document.removeEventListener('keydown', handleDocumentKeyDown);
   }, [activeId, isDialogOpen, flatSentences, translations, activate]);
-
-  const hasSelectionWithin = (container: Element): boolean => {
-    const sel = window.getSelection();
-    if (!sel || sel.isCollapsed || !sel.toString().trim()) return false;
-    return sel.anchorNode !== null && container.contains(sel.anchorNode);
-  };
 
   const handleEditorKeyDown = (
     e: ReactKeyboardEvent<HTMLTextAreaElement>,
@@ -703,7 +725,7 @@ export function ArticleReader({
             activeSentence !== null && activeSentence.pIdx === pIdx;
           const boundSentenceId = isDrawerOpen
             ? activeSentence.id
-            : (lastDrawerSentenceRef.current.get(pIdx) ?? null);
+            : (lastDrawerSentenceByPIdx[pIdx] ?? null);
           const drawerValue = boundSentenceId
             ? (translations[boundSentenceId] ?? '')
             : '';
@@ -931,11 +953,11 @@ export function ArticleReader({
           </section>
         );
       })}
-      {wordLookup ? (
+      {visibleLookup ? (
         <WordPopover
-          query={wordLookup.query}
-          anchorRect={wordLookup.anchorRect}
-          state={wordLookup.state}
+          query={visibleLookup.query}
+          anchorRect={visibleLookup.anchorRect}
+          state={visibleLookup.state}
         />
       ) : null}
     </article>

@@ -125,6 +125,24 @@ function dragEventHasFiles(e: DragEvent): boolean {
   return Array.from(types).includes('Files');
 }
 
+async function fetchInitialLibrary(): Promise<{
+  list: ArticleSummary[];
+  article: Article | null;
+}> {
+  const list = await listArticles();
+  if (list.length === 0) {
+    return { list, article: null };
+  }
+
+  const storedId = readStoredLastArticleId();
+  const initialId =
+    storedId && list.some((item) => item.id === storedId)
+      ? storedId
+      : list[0].id;
+
+  return { list, article: await getArticle(initialId) };
+}
+
 interface ViewTransitionLike {
   finished: Promise<void>;
 }
@@ -177,6 +195,7 @@ export function App() {
   const [visibility, setVisibility] = useState<VisibilityMode>(
     readStoredVisibility,
   );
+  const [lookupResetToken, setLookupResetToken] = useState(0);
 
   const [articles, setArticles] = useState<ArticleSummary[]>([]);
   const [article, setArticle] = useState<Article | null>(null);
@@ -217,9 +236,6 @@ export function App() {
 
   useEffect(() => {
     libraryOpenRef.current = libraryOpen;
-    if (!libraryOpen) {
-      setArticles((prev) => sortSummariesByUpdated(prev));
-    }
   }, [libraryOpen]);
 
   // Reflect active article title in browser tab / desktop window title bar
@@ -312,57 +328,75 @@ export function App() {
       }
 
       let failed = false;
-      try {
-        const res = await patchTranslations(articleId, pending, options);
-        if (deletedIdsRef.current.has(articleId)) {
+      let keepalive = Boolean(options?.keepalive);
+      let patch = pending;
+
+      while (true) {
+        try {
+          const res = await patchTranslations(
+            articleId,
+            patch,
+            keepalive ? { keepalive: true } : undefined,
+          );
+          if (deletedIdsRef.current.has(articleId)) {
+            saveErrorsRef.current.delete(articleId);
+            return;
+          }
+
           saveErrorsRef.current.delete(articleId);
+          setArticles((prev) => {
+            const updated = prev.map((item) => {
+              if (item.id !== articleId) return item;
+              if (item.updatedAt.localeCompare(res.updatedAt) > 0) return item;
+              return {
+                ...item,
+                updatedAt: res.updatedAt,
+                translatedCount: res.translatedCount,
+              };
+            });
+            return libraryOpenRef.current ? updated : sortSummariesByUpdated(updated);
+          });
+
+          if (!keepalive) {
+            const savedAt = new Date(res.updatedAt);
+            const hh = String(savedAt.getHours()).padStart(2, '0');
+            const mm = String(savedAt.getMinutes()).padStart(2, '0');
+            setLastSavedTime(`${hh}:${mm}`);
+          }
+        } catch {
+          failed = true;
+          if (!deletedIdsRef.current.has(articleId)) {
+            const newer = pendingPatchesRef.current.get(articleId);
+            pendingPatchesRef.current.set(articleId, {
+              ...patch,
+              ...(newer ?? {}),
+            });
+            saveErrorsRef.current.set(articleId, '保存失败，点击重试');
+          }
+        } finally {
+          if (document.visibilityState === 'visible' || !keepalive) {
+            syncSaveErrorUI();
+          }
+        }
+
+        if (failed) return;
+
+        if (
+          keepalive ||
+          !pendingPatchesRef.current.has(articleId) ||
+          deletedIdsRef.current.has(articleId)
+        ) {
           return;
         }
 
-        saveErrorsRef.current.delete(articleId);
-        setArticles((prev) => {
-          const updated = prev.map((item) => {
-            if (item.id !== articleId) return item;
-            if (item.updatedAt.localeCompare(res.updatedAt) > 0) return item;
-            return {
-              ...item,
-              updatedAt: res.updatedAt,
-              translatedCount: res.translatedCount,
-            };
-          });
-          return libraryOpenRef.current ? updated : sortSummariesByUpdated(updated);
-        });
-
-        if (!options?.keepalive) {
-          const savedAt = new Date(res.updatedAt);
-          const hh = String(savedAt.getHours()).padStart(2, '0');
-          const mm = String(savedAt.getMinutes()).padStart(2, '0');
-          setLastSavedTime(`${hh}:${mm}`);
+        const nextPending = pendingPatchesRef.current.get(articleId);
+        if (!nextPending || Object.keys(nextPending).length === 0) {
+          pendingPatchesRef.current.delete(articleId);
+          return;
         }
-      } catch {
-        failed = true;
-        if (!deletedIdsRef.current.has(articleId)) {
-          const newer = pendingPatchesRef.current.get(articleId);
-          pendingPatchesRef.current.set(articleId, {
-            ...pending,
-            ...(newer ?? {}),
-          });
-          saveErrorsRef.current.set(articleId, '保存失败，点击重试');
-        }
-      } finally {
-        if (document.visibilityState === 'visible' || !options?.keepalive) {
-          syncSaveErrorUI();
-        }
-      }
-
-      if (failed) return;
-
-      if (
-        !options?.keepalive &&
-        pendingPatchesRef.current.has(articleId) &&
-        !deletedIdsRef.current.has(articleId)
-      ) {
-        await runSave(articleId);
+        pendingPatchesRef.current.delete(articleId);
+        patch = nextPending;
+        keepalive = false;
       }
     },
     [syncSaveErrorUI],
@@ -440,6 +474,28 @@ export function App() {
     [flushArticle],
   );
 
+  const bumpLookupResetToken = useCallback(() => {
+    setLookupResetToken((token) => token + 1);
+  }, []);
+
+  const openLibrary = useCallback(
+    (initialTab: LibraryTab = 'list') => {
+      void flushPendingSave();
+      dragDepthRef.current = 0;
+      setIsWindowDragging(false);
+      bumpLookupResetToken();
+      setLibraryInitialTab(initialTab);
+      setLibraryOpen(true);
+    },
+    [bumpLookupResetToken, flushPendingSave],
+  );
+
+  const closeLibrary = useCallback(() => {
+    bumpLookupResetToken();
+    setArticles((prev) => sortSummariesByUpdated(prev));
+    setLibraryOpen(false);
+  }, [bumpLookupResetToken]);
+
   // Global Ctrl/Cmd + K shortcut to toggle Library sheet
   useEffect(() => {
     const handleShortcut = (e: KeyboardEvent) => {
@@ -451,19 +507,16 @@ export function App() {
       ) {
         if (e.repeat || e.isComposing || e.keyCode === 229) return;
         e.preventDefault();
-        setLibraryInitialTab('list');
-        setLibraryOpen((prev) => {
-          const next = !prev;
-          if (next) {
-            void flushPendingSave();
-          }
-          return next;
-        });
+        if (libraryOpenRef.current) {
+          closeLibrary();
+        } else {
+          openLibrary('list');
+        }
       }
     };
     window.addEventListener('keydown', handleShortcut);
     return () => window.removeEventListener('keydown', handleShortcut);
-  }, [flushPendingSave]);
+  }, [closeLibrary, openLibrary]);
 
   // Flush pending translations on tab hide, page unload, or reconnect
   useEffect(() => {
@@ -514,36 +567,33 @@ export function App() {
     }
   }, [syncSaveErrorUI]);
 
-  const bootstrap = useCallback(async () => {
-    const seq = ++loadSeqRef.current;
-    setIsLoading(true);
-    setLoadError(null);
-    try {
-      const list = await listArticles();
+  const applyInitialLibrary = useCallback(
+    (
+      seq: number,
+      result: { list: ArticleSummary[]; article: Article | null },
+    ) => {
       if (seq !== loadSeqRef.current) return;
-
-      setArticles(list);
-      if (list.length === 0) {
+      setArticles(result.list);
+      if (!result.article) {
         activeArticleIdRef.current = null;
         setArticle(null);
         setTranslations({});
         writeStoredLastArticleId(null);
         return;
       }
+      activeArticleIdRef.current = result.article.id;
+      setArticle(result.article);
+      setTranslations(result.article.translations);
+      writeStoredLastArticleId(result.article.id);
+    },
+    [],
+  );
 
-      const storedId = readStoredLastArticleId();
-      const initialId =
-        storedId && list.some((item) => item.id === storedId)
-          ? storedId
-          : list[0].id;
-
-      const fetched = await getArticle(initialId);
-      if (seq !== loadSeqRef.current) return;
-
-      activeArticleIdRef.current = fetched.id;
-      setArticle(fetched);
-      setTranslations(fetched.translations);
-      writeStoredLastArticleId(fetched.id);
+  const bootstrap = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
+    try {
+      const result = await fetchInitialLibrary();
+      applyInitialLibrary(seq, result);
     } catch (err) {
       if (seq !== loadSeqRef.current) return;
       setLoadError(err instanceof Error ? err.message : '无法连接本地文章服务');
@@ -552,12 +602,25 @@ export function App() {
         setIsLoading(false);
       }
     }
-  }, []);
+  }, [applyInitialLibrary]);
 
-  // Initial load on mount
+  // Initial load on mount. Fetch first, then update state in the promise callback.
   useEffect(() => {
-    void bootstrap();
-  }, [bootstrap]);
+    const seq = ++loadSeqRef.current;
+    void fetchInitialLibrary()
+      .then((result) => {
+        applyInitialLibrary(seq, result);
+      })
+      .catch((err) => {
+        if (seq !== loadSeqRef.current) return;
+        setLoadError(err instanceof Error ? err.message : '无法连接本地文章服务');
+      })
+      .finally(() => {
+        if (seq === loadSeqRef.current) {
+          setIsLoading(false);
+        }
+      });
+  }, [applyInitialLibrary]);
 
   const handleLayoutChange = useCallback(
     (nextLayout: LayoutMode) => {
@@ -565,6 +628,7 @@ export function App() {
         nextLayout === 'magazine' && visibility === 'bilingual';
       if (nextLayout === layout && !shouldSwitchVisibility) return;
 
+      bumpLookupResetToken();
       runModeTransition(() => {
         setLayout(nextLayout);
         if (shouldSwitchVisibility) {
@@ -572,7 +636,7 @@ export function App() {
         }
       });
     },
-    [layout, visibility],
+    [bumpLookupResetToken, layout, visibility],
   );
 
   const handleVisibilityChange = useCallback(
@@ -580,6 +644,7 @@ export function App() {
       const shouldSwitchLayout =
         nextVisibility === 'bilingual' && layout === 'magazine';
       if (nextVisibility === visibility && !shouldSwitchLayout) return;
+      bumpLookupResetToken();
       runModeTransition(() => {
         setVisibility(nextVisibility);
         if (shouldSwitchLayout) {
@@ -587,11 +652,14 @@ export function App() {
         }
       });
     },
-    [layout, visibility],
+    [bumpLookupResetToken, layout, visibility],
   );
 
   const handleActiveIdChange = useCallback(
     (nextId: string | null) => {
+      if (nextId !== activeId) {
+        bumpLookupResetToken();
+      }
       if (
         nextId !== activeId &&
         article &&
@@ -606,7 +674,7 @@ export function App() {
       }
       setActiveId(nextId);
     },
-    [activeId, article, flushArticle],
+    [activeId, article, bumpLookupResetToken, flushArticle],
   );
 
   const handleTranslationChange = useCallback(
@@ -713,13 +781,6 @@ export function App() {
 
   // Global drag-and-drop for .txt / .md files anywhere on the window
   useEffect(() => {
-    if (libraryOpen) {
-      dragDepthRef.current = 0;
-      setIsWindowDragging(false);
-    }
-  }, [libraryOpen]);
-
-  useEffect(() => {
     const resetDrag = () => {
       dragDepthRef.current = 0;
       setIsWindowDragging(false);
@@ -783,7 +844,7 @@ export function App() {
             title: title || undefined,
             content,
           });
-          setLibraryOpen(false);
+          closeLibrary();
         } catch (err) {
           setNoticeError(err instanceof Error ? err.message : '导入文件失败');
         }
@@ -805,7 +866,7 @@ export function App() {
       window.removeEventListener('blur', resetDrag);
       window.removeEventListener('drop', handleDrop);
     };
-  }, [libraryOpen, handleCreateArticle]);
+  }, [libraryOpen, handleCreateArticle, closeLibrary]);
 
   const { sentenceCount, translatedCount } = useMemo(() => {
     if (!article) return { sentenceCount: 0, translatedCount: 0 };
@@ -822,15 +883,6 @@ export function App() {
   const isArticleComplete = sentenceCount > 0 && translatedCount >= sentenceCount;
   const shortcutLabel = getIsMac() ? '⌘K' : 'Ctrl+K';
   const lookupKeyLabel = getIsMac() ? '⌥' : 'Alt';
-
-  const openLibrary = useCallback(
-    (initialTab: LibraryTab = 'list') => {
-      void flushPendingSave();
-      setLibraryInitialTab(initialTab);
-      setLibraryOpen(true);
-    },
-    [flushPendingSave],
-  );
 
   const renderInlineStatusAlert = () => {
     if (!noticeError && !saveError) return null;
@@ -916,7 +968,11 @@ export function App() {
               <button
                 type="button"
                 className="pill-primary"
-                onClick={() => void bootstrap()}
+                onClick={() => {
+                  setIsLoading(true);
+                  setLoadError(null);
+                  void bootstrap();
+                }}
               >
                 重试
               </button>
@@ -945,6 +1001,7 @@ export function App() {
                 visibility={visibility}
                 activeId={activeId}
                 isDialogOpen={libraryOpen}
+                lookupResetToken={lookupResetToken}
                 onActiveIdChange={handleActiveIdChange}
                 onTranslationChange={handleTranslationChange}
               />
@@ -1074,7 +1131,7 @@ export function App() {
         initialTab={libraryInitialTab}
         articles={libraryArticles}
         activeArticleId={article?.id ?? null}
-        onClose={() => setLibraryOpen(false)}
+        onClose={closeLibrary}
         onSelectArticle={(id) => void handleSelectArticle(id)}
         onCreateArticle={handleCreateArticle}
         onDeleteArticle={handleDeleteArticle}

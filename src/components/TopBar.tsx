@@ -288,7 +288,7 @@ export function TopBar({
       ? 'dark'
       : 'light';
 
-    let stored: string | null = null;
+    let stored: string | null;
     try {
       stored = localStorage.getItem(COLOR_SCHEME_STORAGE_KEY);
     } catch {
