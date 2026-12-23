@@ -21,6 +21,7 @@ export interface Article {
   title: string;
   paragraphs: ArticleSentence[][];
   translations: Record<string, string>;
+  referenceTranslations?: Record<string, string>;
   backTranslations?: Record<string, string>;
   remoteSource?: RemoteSourceMeta;
   createdAt: string;
@@ -32,6 +33,7 @@ export interface ArticleSummary {
   title: string;
   sentenceCount: number;
   translatedCount: number;
+  hasReference?: boolean;
   createdAt: string;
   updatedAt: string;
   remoteSource?: RemoteSourceMeta;
@@ -76,6 +78,7 @@ export interface RestoreSentencesRequest {
   action: 'restore';
   paragraphs: ArticleSentence[][];
   translations: Record<string, string>;
+  referenceTranslations?: Record<string, string>;
   backTranslations?: Record<string, string>;
   activeId: string;
 }

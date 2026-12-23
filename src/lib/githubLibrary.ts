@@ -240,11 +240,11 @@ export function convertRemoteArticleToLocal(options: {
     })),
   ];
 
-  const translations: Record<string, string> = {};
+  const referenceTranslations: Record<string, string> = {};
   options.remote.sentences.forEach((sentence, sIdx) => {
     const zh = sentence.zh.trim();
     if (zh) {
-      translations[`p0-s${sIdx}`] = zh;
+      referenceTranslations[`p0-s${sIdx}`] = zh;
     }
   });
 
@@ -263,11 +263,23 @@ export function convertRemoteArticleToLocal(options: {
     id: options.localId,
     title: options.remote.title,
     paragraphs,
-    translations,
+    translations: {},
     remoteSource,
     createdAt: options.existing?.createdAt ?? now,
     updatedAt: now,
   };
+
+  if (Object.keys(referenceTranslations).length > 0) {
+    article.referenceTranslations = referenceTranslations;
+  }
+
+  if (options.existing?.translations) {
+    article.translations = preserveCompatibleRecord(
+      options.existing,
+      article,
+      options.existing.translations,
+    );
+  }
 
   if (options.existing?.backTranslations) {
     const preserved = preserveCompatibleBackTranslations(
@@ -282,9 +294,10 @@ export function convertRemoteArticleToLocal(options: {
   return article;
 }
 
-export function preserveCompatibleBackTranslations(
+function preserveCompatibleRecord(
   previous: Article,
   next: Article,
+  source: Record<string, string>,
 ): Record<string, string> {
   const previousText = new Map<string, string>();
   for (const paragraph of previous.paragraphs) {
@@ -303,8 +316,7 @@ export function preserveCompatibleBackTranslations(
   }
 
   const preserved: Record<string, string> = {};
-  const backs = previous.backTranslations ?? {};
-  for (const [sentenceId, value] of Object.entries(backs)) {
+  for (const [sentenceId, value] of Object.entries(source)) {
     if (!nextIds.has(sentenceId)) continue;
     if (previousText.get(sentenceId) !== nextText.get(sentenceId)) continue;
     if (typeof value === 'string' && value.trim()) {
@@ -312,6 +324,13 @@ export function preserveCompatibleBackTranslations(
     }
   }
   return preserved;
+}
+
+export function preserveCompatibleBackTranslations(
+  previous: Article,
+  next: Article,
+): Record<string, string> {
+  return preserveCompatibleRecord(previous, next, previous.backTranslations ?? {});
 }
 
 export function findImportedSummary(

@@ -178,10 +178,12 @@ describe('GitHub library API', () => {
       article: {
         id: string;
         translations: Record<string, string>;
+        referenceTranslations?: Record<string, string>;
         remoteSource?: { remoteId: string };
       };
     };
-    expect(imported.article.translations['p0-s0']).toBe('发现了一幅马赛克。');
+    expect(imported.article.translations).toEqual({});
+    expect(imported.article.referenceTranslations?.['p0-s0']).toBe('发现了一幅马赛克。');
     expect(imported.article.remoteSource?.remoteId).toBe('press-guardian-mosaic');
 
     const listRes = await fetch(`${baseUrl}/api/articles`);

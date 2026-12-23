@@ -222,7 +222,8 @@ describe('GithubLibrary', () => {
       '2026-12-23',
       'SlackHan/slowread-library',
     );
-    expect(imported.translations['p0-s0']).toBe('你好，世界。');
+    expect(imported.translations).toEqual({});
+    expect(imported.referenceTranslations?.['p0-s0']).toBe('你好，世界。');
     expect(imported.remoteSource?.remoteId).toBe('exam-2025-english1-text1');
 
     await storage.patchBackTranslations(imported.id, {
@@ -262,7 +263,8 @@ describe('GithubLibrary', () => {
       'SlackHan/slowread-library',
     );
     expect(updated.title).toBe('2025 Text 1 revised');
-    expect(updated.translations['p0-s1']).toBe('第二句已改。');
+    expect(updated.referenceTranslations?.['p0-s1']).toBe('第二句已改。');
+    expect(updated.translations).toEqual({});
     expect(updated.backTranslations).toEqual({ 'p0-s0': 'Hello world.' });
     expect(updated.remoteSource?.updatedAt).toBe('2026-12-24');
     expect(updated.createdAt).toBe(imported.createdAt);

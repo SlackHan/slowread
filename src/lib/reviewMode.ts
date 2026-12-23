@@ -4,21 +4,37 @@ export function hasNonEmptyText(value: string | undefined): boolean {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
+export function getReviewPrompt(
+  translations: Record<string, string>,
+  sentenceId: string,
+  referenceTranslations?: Record<string, string>,
+): string | null {
+  if (hasNonEmptyText(translations[sentenceId])) {
+    return translations[sentenceId];
+  }
+  if (referenceTranslations && hasNonEmptyText(referenceTranslations[sentenceId])) {
+    return referenceTranslations[sentenceId];
+  }
+  return null;
+}
+
 export function isReviewableSentence(
   translations: Record<string, string>,
   sentenceId: string,
+  referenceTranslations?: Record<string, string>,
 ): boolean {
-  return hasNonEmptyText(translations[sentenceId]);
+  return getReviewPrompt(translations, sentenceId, referenceTranslations) !== null;
 }
 
 export function listReviewableSentenceIds(
   paragraphs: ArticleSentence[][],
   translations: Record<string, string>,
+  referenceTranslations?: Record<string, string>,
 ): string[] {
   const ids: string[] = [];
   for (const paragraph of paragraphs) {
     for (const sentence of paragraph) {
-      if (isReviewableSentence(translations, sentence.id)) {
+      if (isReviewableSentence(translations, sentence.id, referenceTranslations)) {
         ids.push(sentence.id);
       }
     }
@@ -30,6 +46,7 @@ export function countReviewStats(
   paragraphs: ArticleSentence[][],
   translations: Record<string, string>,
   backTranslations: Record<string, string> | undefined,
+  referenceTranslations?: Record<string, string>,
 ): { reviewableCount: number; reviewedCount: number } {
   let reviewableCount = 0;
   let reviewedCount = 0;
@@ -37,7 +54,9 @@ export function countReviewStats(
 
   for (const paragraph of paragraphs) {
     for (const sentence of paragraph) {
-      if (!isReviewableSentence(translations, sentence.id)) continue;
+      if (!isReviewableSentence(translations, sentence.id, referenceTranslations)) {
+        continue;
+      }
       reviewableCount += 1;
       if (hasNonEmptyText(backs[sentence.id])) {
         reviewedCount += 1;

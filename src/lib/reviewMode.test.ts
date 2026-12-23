@@ -4,6 +4,7 @@ import {
   countReviewStats,
   findAdjacentReviewableId,
   firstUnreviewedId,
+  getReviewPrompt,
   isReviewableSentence,
   listReviewableSentenceIds,
 } from './reviewMode.ts';
@@ -74,5 +75,31 @@ describe('reviewMode helpers', () => {
       }),
     ).toBe('p0-s0');
     expect(firstUnreviewedId([], {})).toBeNull();
+  });
+
+  it('falls back to referenceTranslations for review prompts while preferring user translations', () => {
+    const translations = { 'p0-s0': '我的第一句。' };
+    const references = {
+      'p0-s0': '参考第一句。',
+      'p0-s1': '参考第二句。',
+    };
+    expect(getReviewPrompt(translations, 'p0-s0', references)).toBe('我的第一句。');
+    expect(getReviewPrompt(translations, 'p0-s1', references)).toBe('参考第二句。');
+    expect(getReviewPrompt(translations, 'p0-s2', references)).toBeNull();
+    expect(listReviewableSentenceIds(paragraphs, translations, references)).toEqual([
+      'p0-s0',
+      'p0-s1',
+    ]);
+    expect(
+      countReviewStats(
+        paragraphs,
+        {},
+        { 'p0-s1': 'Second.' },
+        references,
+      ),
+    ).toEqual({
+      reviewableCount: 2,
+      reviewedCount: 1,
+    });
   });
 });

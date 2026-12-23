@@ -314,4 +314,42 @@ describe('splitSentenceAtOffset', () => {
       }),
     ).toThrow(/activeId/);
   });
+
+  it('remaps referenceTranslations on merge, split, and restore without touching user translations', () => {
+    const source = {
+      ...articleOf(
+        [['Alpha one.', 'Beta two.'], ['Gamma.']],
+        { 'p0-s0': '我的甲。' },
+        { 'p0-s0': 'Alpha one.' },
+      ),
+      referenceTranslations: {
+        'p0-s0': '参考甲。',
+        'p0-s1': '参考乙。',
+        'p1-s0': '参考丙。',
+      },
+    };
+
+    const merged = mergeAdjacentSentences(source, 'p0-s0');
+    expect(merged.translations).toEqual({ 'p0-s0': '我的甲。' });
+    expect(merged.referenceTranslations).toEqual({
+      'p0-s0': '参考甲。参考乙。',
+      'p1-s0': '参考丙。',
+    });
+
+    const split = splitSentenceAtOffset(source, 'p0-s0', 6);
+    expect(split.referenceTranslations).toEqual({
+      'p0-s0': '参考甲。',
+      'p0-s2': '参考乙。',
+      'p1-s0': '参考丙。',
+    });
+
+    const restored = restoreArticleSentences(merged, {
+      paragraphs: source.paragraphs,
+      translations: source.translations,
+      referenceTranslations: source.referenceTranslations,
+      backTranslations: source.backTranslations,
+      activeId: 'p0-s0',
+    });
+    expect(restored.referenceTranslations).toEqual(source.referenceTranslations);
+  });
 });

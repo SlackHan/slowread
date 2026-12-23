@@ -164,7 +164,8 @@ describe('githubLibrary helpers', () => {
         { id: 'p0-s1', text: 'Second sentence.' },
       ],
     ]);
-    expect(article.translations).toEqual({
+    expect(article.translations).toEqual({});
+    expect(article.referenceTranslations).toEqual({
       'p0-s0': '你好，世界。',
       'p0-s1': '第二句。',
     });
@@ -226,7 +227,11 @@ describe('githubLibrary helpers', () => {
     });
     expect(updated.createdAt).toBe(previous.createdAt);
     expect(updated.backTranslations).toEqual({ 'p0-s0': 'Hello world.' });
-    expect(updated.translations['p0-s1']).toBe('改过的第二句。');
+    expect(updated.translations).toEqual({ 'p0-s0': '你好' });
+    expect(updated.referenceTranslations).toEqual({
+      'p0-s0': '你好，世界。',
+      'p0-s1': '改过的第二句。',
+    });
   });
 
   it('keeps imported badges tied to the loaded repo rather than an edited input', () => {

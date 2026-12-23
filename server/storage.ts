@@ -93,6 +93,14 @@ function toSummary(article: Article): ArticleSummary {
     createdAt: article.createdAt,
     updatedAt: article.updatedAt,
   };
+  if (
+    article.referenceTranslations &&
+    Object.values(article.referenceTranslations).some(
+      (value) => typeof value === 'string' && value.trim().length > 0,
+    )
+  ) {
+    summary.hasReference = true;
+  }
   if (article.remoteSource) {
     summary.remoteSource = article.remoteSource;
   }
@@ -301,6 +309,14 @@ export class ArticleStorage {
         article.translations = {};
       }
       if (
+        article.referenceTranslations !== undefined &&
+        (typeof article.referenceTranslations !== 'object' ||
+          article.referenceTranslations === null ||
+          Array.isArray(article.referenceTranslations))
+      ) {
+        delete article.referenceTranslations;
+      }
+      if (
         article.backTranslations !== undefined &&
         (typeof article.backTranslations !== 'object' ||
           article.backTranslations === null ||
@@ -484,6 +500,7 @@ export class ArticleStorage {
         updatedArticle.paragraphs,
         updatedArticle.translations,
         updatedArticle.backTranslations,
+        updatedArticle.referenceTranslations,
       );
       return { updatedAt, reviewedCount };
     });
@@ -542,6 +559,7 @@ export class ArticleStorage {
               : restoreArticleSentences(existing, {
                   paragraphs: request.paragraphs,
                   translations: request.translations,
+                  referenceTranslations: request.referenceTranslations,
                   backTranslations: request.backTranslations,
                   activeId: request.activeId,
                 });
@@ -553,6 +571,11 @@ export class ArticleStorage {
           translations: edited.translations,
           updatedAt,
         };
+        if (Object.keys(edited.referenceTranslations).length > 0) {
+          updatedArticle.referenceTranslations = edited.referenceTranslations;
+        } else {
+          delete updatedArticle.referenceTranslations;
+        }
         if (Object.keys(edited.backTranslations).length > 0) {
           updatedArticle.backTranslations = edited.backTranslations;
         } else {

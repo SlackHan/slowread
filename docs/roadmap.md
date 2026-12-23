@@ -25,7 +25,7 @@
 - **GitHub Article Library Import (只读)**
   - Optional read-only import from a configurable GitHub repo (default `SlackHan/slowread-library`) via the local Node proxy. Fine-grained PAT with Contents read-only is stored only in gitignored `data/github-library.json`; the browser never receives the raw token.
   - Library `文库` tab fetches `index.json`, groups 考研真题 / 外刊, skips already-imported remote IDs, and flags newer `updated_at` values for confirmed in-place updates that preserve compatible `backTranslations`.
-  - Imported articles keep pre-translated Chinese in `translations`, so they open immediately in the reader and are eligible for Review Mode.
+  - Imported articles store pre-translated Chinese in read-only `referenceTranslations` (leaving `translations` empty so progress starts honestly at `0 / N`). Users can translate blindly and toggle `参考` (`Alt+T`), read passively in `常驻` mode, or enter Review Mode (`回译`) immediately using reference Chinese as fallback prompts. Remote updates preserve matching user `translations` and `backTranslations`.
 - **Sentence Merge / Split Micro-Control**
   - Same-paragraph adjacent merge and interior split, with translation remapping, atomic persistence via `POST /api/articles/:id/sentences`, and quiet active-sentence controls (`合并` / `拆分`, `Alt/Option+M`, `Alt/Option+S`).
 - **Reverse Translation / Review Mode (回译)**
