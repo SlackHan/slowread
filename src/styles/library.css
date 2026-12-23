@@ -679,6 +679,169 @@
   white-space: nowrap;
 }
 
+/* GitHub article library import */
+.github-library-panel {
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.github-library-config {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.github-library-note,
+.github-library-status {
+  margin: 0;
+  font-size: var(--text-ui);
+  line-height: 1.5;
+  color: var(--ink-subtle);
+}
+
+.github-library-config-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.github-library-index {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.github-library-group-title {
+  margin: 0 0 6px;
+  font-family: var(--font-sans);
+  font-size: var(--text-ui);
+  font-weight: 550;
+  color: var(--ink-muted);
+}
+
+.github-library-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.github-library-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 4px;
+  border-radius: 12px;
+}
+
+.github-library-row + .github-library-row {
+  border-top: 1px solid var(--hairline);
+}
+
+.github-library-row-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+  cursor: pointer;
+}
+
+.github-library-row-main.is-imported {
+  cursor: default;
+}
+
+.github-library-row-main input[type="checkbox"] {
+  margin-top: 4px;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+
+.github-library-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.github-library-row-title {
+  font-family: var(--font-serif);
+  font-size: 0.9875rem;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.github-library-row-sub {
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--ink-subtle);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.github-library-row-meta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-shrink: 0;
+}
+
+.github-library-badge {
+  font-size: var(--text-ui);
+  color: var(--ink-subtle);
+  white-space: nowrap;
+}
+
+.github-library-update-btn {
+  padding: 5px 10px;
+}
+
+.row-confirm-update {
+  border: none;
+  border-radius: 999px;
+  padding: 5px 11px;
+  background-color: var(--accent-soft);
+  color: var(--accent);
+  font-family: var(--font-sans);
+  font-size: var(--text-ui);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.row-confirm-update:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.github-library-import-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.github-library-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.github-library-summary p {
+  margin: 0;
+  font-size: var(--text-ui);
+  color: var(--ink-muted);
+}
+
 /* =========================================================
    Library Reduced Motion, Forced Colors & Responsive
    ========================================================= */
@@ -723,6 +886,7 @@
   .article-row-main:focus-visible,
   .row-delete-icon:focus-visible,
   .row-confirm-delete:focus-visible,
+  .row-confirm-update:focus-visible,
   .file-dropzone:focus-within,
   .import-input:focus,
   .import-textarea:focus {
@@ -776,5 +940,10 @@
 
   .import-textarea {
     min-height: 136px;
+  }
+
+  .github-library-row {
+    align-items: flex-start;
+    flex-wrap: wrap;
   }
 }

@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent, FormEvent } from 'react';
 import '../styles/library.css';
-import type { ArticleSummary, CreateArticleRequest } from '../types/article.ts';
+import type { Article, ArticleSummary, CreateArticleRequest } from '../types/article.ts';
+import { GithubLibraryPanel } from './GithubLibraryPanel.tsx';
 import { SegmentedControl } from './SegmentedControl.tsx';
 import type { SegmentedOption } from './SegmentedControl.tsx';
 
-export type LibraryTab = 'list' | 'import';
+export type LibraryTab = 'list' | 'import' | 'github';
 
 const TAB_OPTIONS: readonly SegmentedOption<LibraryTab>[] = [
   { value: 'list', label: '文章' },
   { value: 'import', label: '导入' },
+  { value: 'github', label: '文库' },
 ];
 
 interface LibrarySheetProps {
@@ -21,6 +23,8 @@ interface LibrarySheetProps {
   onSelectArticle: (id: string) => void;
   onCreateArticle: (payload: CreateArticleRequest) => Promise<void>;
   onDeleteArticle: (id: string) => Promise<void>;
+  onGithubImported: (article: Article) => Promise<void> | void;
+  onGithubUpdated: (article: Article) => Promise<void> | void;
 }
 
 let cachedDisplayTransitionSupport: boolean | undefined;
@@ -182,6 +186,8 @@ export function LibrarySheet({
   onSelectArticle,
   onCreateArticle,
   onDeleteArticle,
+  onGithubImported,
+  onGithubUpdated,
 }: LibrarySheetProps) {
   const idPrefix = useId();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
@@ -606,6 +612,12 @@ export function LibrarySheet({
               </button>
             </div>
           )
+        ) : visibleTab === 'github' ? (
+          <GithubLibraryPanel
+            articles={articles}
+            onImported={onGithubImported}
+            onUpdated={onGithubUpdated}
+          />
         ) : (
           <div className="import-panel">
             <label

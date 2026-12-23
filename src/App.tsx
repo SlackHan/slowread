@@ -110,6 +110,7 @@ function articleToSummary(article: Article): ArticleSummary {
     translatedCount,
     createdAt: article.createdAt,
     updatedAt: article.updatedAt,
+    ...(article.remoteSource ? { remoteSource: article.remoteSource } : {}),
   };
 }
 
@@ -1080,6 +1081,33 @@ export function App() {
     [flushPendingSave, syncSaveErrorUI],
   );
 
+  const handleGithubImported = useCallback(async (imported: Article) => {
+    const summary = articleToSummary(imported);
+    setArticles((prev) =>
+      sortSummariesByUpdated([
+        summary,
+        ...prev.filter((item) => item.id !== summary.id),
+      ]),
+    );
+  }, []);
+
+  const handleGithubUpdated = useCallback(
+    async (updated: Article) => {
+      const summary = articleToSummary(updated);
+      setArticles((prev) =>
+        sortSummariesByUpdated([
+          summary,
+          ...prev.filter((item) => item.id !== summary.id),
+        ]),
+      );
+      if (activeArticleIdRef.current === updated.id) {
+        await flushPendingSave();
+        await loadArticleById(updated.id);
+      }
+    },
+    [flushPendingSave, loadArticleById],
+  );
+
   const handleDeleteArticle = useCallback(
     async (id: string) => {
       const pendingBackup = pendingPatchesRef.current.get(id);
@@ -1534,6 +1562,8 @@ export function App() {
         onSelectArticle={(id) => void handleSelectArticle(id)}
         onCreateArticle={handleCreateArticle}
         onDeleteArticle={handleDeleteArticle}
+        onGithubImported={handleGithubImported}
+        onGithubUpdated={handleGithubUpdated}
       />
 
       {isWindowDragging ? (

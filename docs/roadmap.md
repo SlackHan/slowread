@@ -22,6 +22,10 @@
   - Atomic JSON writes under `data/articles/<id>.json` (gitignored, strictly local) with per-article write lock, Windows `renameWithRetry`, corrupt-JSON resilience (list skipping + typed `500` on single read), per-article serialized frontend save queue, debounced auto-save, and `keepalive` unload flush.
   - Built-in starter document (`server/seed/sample.txt`) auto-seeded when local library is empty.
   - Native `<dialog>` library & import sheet with `ProgressRing` indicators, supporting `.txt` / `.md` / `.markdown` upload (5 MB guard), window-wide drag-and-drop, and direct text paste.
+- **GitHub Article Library Import (只读)**
+  - Optional read-only import from a configurable GitHub repo (default `SlackHan/slowread-library`) via the local Node proxy. Fine-grained PAT with Contents read-only is stored only in gitignored `data/github-library.json`; the browser never receives the raw token.
+  - Library `文库` tab fetches `index.json`, groups 考研真题 / 外刊, skips already-imported remote IDs, and flags newer `updated_at` values for confirmed in-place updates that preserve compatible `backTranslations`.
+  - Imported articles keep pre-translated Chinese in `translations`, so they open immediately in the reader and are eligible for Review Mode.
 - **Sentence Merge / Split Micro-Control**
   - Same-paragraph adjacent merge and interior split, with translation remapping, atomic persistence via `POST /api/articles/:id/sentences`, and quiet active-sentence controls (`合并` / `拆分`, `Alt/Option+M`, `Alt/Option+S`).
 - **Reverse Translation / Review Mode (回译)**

@@ -3,12 +3,26 @@ export interface ArticleSentence {
   text: string;
 }
 
+export type GithubLibraryCategory = 'exam' | 'press';
+
+export interface RemoteSourceMeta {
+  provider: 'github';
+  repo: string;
+  remoteId: string;
+  updatedAt: string;
+  source?: string;
+  url?: string;
+  category?: GithubLibraryCategory;
+  year?: number | string;
+}
+
 export interface Article {
   id: string;
   title: string;
   paragraphs: ArticleSentence[][];
   translations: Record<string, string>;
   backTranslations?: Record<string, string>;
+  remoteSource?: RemoteSourceMeta;
   createdAt: string;
   updatedAt: string;
 }
@@ -20,6 +34,7 @@ export interface ArticleSummary {
   translatedCount: number;
   createdAt: string;
   updatedAt: string;
+  remoteSource?: RemoteSourceMeta;
 }
 
 export interface CreateArticleRequest {

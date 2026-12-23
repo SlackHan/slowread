@@ -47,8 +47,9 @@ npm run app
 - **句子微调**：当前句激活后，可点安静的 `合并` / `拆分`（或 `Alt/Option+M` 合并、`Alt/Option+S` 进入拆分后再点英文切分位置）。合并仅限同一自然段内的相邻句；拆分会保留原译文在左句。调整前会先落盘未保存译文，刷新后结构与译文仍在。
 - **回译复习**：文章至少译完一句后，顶栏会出现安静的 `回译`。进入后英文原文默认隐藏，只留下你的中文译文；点句子后用英文回译。需要对照时点 `对照原文` 或按 `Alt/Option+R`。未译句子会变淡，并在切句时跳过。
 - **导入文章**：点击左上角 `Slow Reading`（或按 `Ctrl/Cmd+K`）打开文章库与导入浮层，或直接将 `.txt` / `.md` / `.markdown` 文件拖入页面（自动清理 YAML frontmatter、分隔线与标题井号）。
+- **从 GitHub 文章库导入**：在文章库切换到 `文库`，填写仓库（默认 `SlackHan/slowread-library`）和仅含 Contents 只读权限的 Fine-grained PAT。Token 只保存在本机 `data/github-library.json`。拉取清单后可按「考研真题 / 外刊」勾选导入；已导入文章会标记，远程更新后可确认覆盖并保留仍匹配的回译进度。
 - **静默反馈**：底部安静显示自动保存状态（`本地自动保存` / `正在保存…` / `已保存 HH:MM`）；全文译完后自动切换为完成提示与进度圆环对勾。
-- **数据存储**：你的所有文章和译文进度均以明文 JSON 实时自动保存在本地 `data/articles/` 目录（已加入 `.gitignore`，不会混入代码版本库）。首次运行若目录为空，会自动载入内置开始文档 `server/seed/sample.txt`。
+- **数据存储**：你的所有文章和译文进度均以明文 JSON 实时自动保存在本地 `data/articles/` 目录（已加入 `.gitignore`，不会混入代码版本库）。GitHub 文章库的仓库名与 token 保存在 `data/github-library.json`。首次运行若目录为空，会自动载入内置开始文档 `server/seed/sample.txt`。
 
 ## 项目结构
 
@@ -61,15 +62,16 @@ npm run app
 ├── scripts/launch.mjs        # 桌面无框启动脚本（配合 SlowReading.vbs）
 ├── src/
 │   ├── api/                  # 本地 REST API 客户端
-│   ├── components/           # TopBar、SegmentedControl、ArticleReader、LibrarySheet、ErrorBoundary
-│   ├── lib/                  # 英文分句引擎、句子合并/拆分、回译辅助与单元测试
+│   ├── components/           # TopBar、SegmentedControl、ArticleReader、LibrarySheet、GithubLibraryPanel、ErrorBoundary
+│   ├── lib/                  # 英文分句引擎、句子合并/拆分、回译辅助、GitHub 文库辅助与单元测试
 │   ├── styles/               # tokens.css 与 global.css
 │   └── types/                # 前后端共享类型
 ├── server/
 │   ├── seed/sample.txt       # 内置开始文档
 │   ├── storage.ts            # 原子写盘与本地文章存储
+│   ├── githubLibrary.ts      # GitHub 文章库只读代理与本地配置
 │   ├── apiHandler.ts         # REST 接口路由
 │   ├── viteApiPlugin.ts      # Vite 开发/预览中间件
 │   └── prodServer.ts         # 独立生产静态 + API 服务
-└── data/articles/            # 本地用户译文存档（gitignored）
+└── data/                     # 本地用户译文存档、词库与 GitHub 文库配置（gitignored）
 ```
