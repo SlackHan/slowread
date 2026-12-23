@@ -2,6 +2,7 @@ import type {
   Article,
   ArticleSummary,
   CreateArticleRequest,
+  PatchBackTranslationsResponse,
   PatchTranslationsResponse,
   SentenceEditRequest,
   SentenceEditResponse,
@@ -128,6 +129,21 @@ export async function patchTranslations(
     {
       method: 'PATCH',
       body: JSON.stringify({ translations }),
+      keepalive: options?.keepalive,
+    },
+  );
+}
+
+export async function patchBackTranslations(
+  id: string,
+  backTranslations: Record<string, string>,
+  options?: { keepalive?: boolean },
+): Promise<PatchBackTranslationsResponse> {
+  return requestJson<PatchBackTranslationsResponse>(
+    `/api/articles/${encodeURIComponent(id)}/back-translations`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ backTranslations }),
       keepalive: options?.keepalive,
     },
   );

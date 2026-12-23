@@ -9,6 +9,7 @@ import {
 } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import { collectSentenceIds, countReviewStats } from '../src/lib/reviewMode.ts';
 import { segmentArticleText } from '../src/lib/segmenter.ts';
 import {
   mergeAdjacentSentences,
@@ -20,6 +21,7 @@ import type {
   ArticleSentence,
   ArticleSummary,
   CreateArticleRequest,
+  PatchBackTranslationsResponse,
   PatchTranslationsResponse,
   SentenceEditRequest,
   SentenceEditResponse,
@@ -288,6 +290,14 @@ export class ArticleStorage {
       ) {
         article.translations = {};
       }
+      if (
+        article.backTranslations !== undefined &&
+        (typeof article.backTranslations !== 'object' ||
+          article.backTranslations === null ||
+          Array.isArray(article.backTranslations))
+      ) {
+        delete article.backTranslations;
+      }
       return article;
     } catch (err) {
       if (isNodeError(err, 'ENOENT')) {
@@ -391,6 +401,78 @@ export class ArticleStorage {
     });
   }
 
+  async patchBackTranslations(
+    id: string,
+    backTranslationsPatch: Record<string, string>,
+  ): Promise<PatchBackTranslationsResponse | null> {
+    await this.init();
+    const validId = validateArticleId(id);
+
+    if (
+      typeof backTranslationsPatch !== 'object' ||
+      backTranslationsPatch === null ||
+      Array.isArray(backTranslationsPatch)
+    ) {
+      throw new StorageError('backTranslations must be a key-value object', 400);
+    }
+
+    for (const [key, value] of Object.entries(backTranslationsPatch)) {
+      if (typeof key !== 'string' || typeof value !== 'string') {
+        throw new StorageError('Back-translation entries must be string pairs', 400);
+      }
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+        throw new StorageError('Invalid back-translation key', 400);
+      }
+    }
+
+    return this.withArticleLock(validId, async () => {
+      const filePath = this.resolveArticlePath(validId);
+      const existing = await this.readArticleByPath(filePath);
+      if (!existing) {
+        return null;
+      }
+
+      const knownIds = collectSentenceIds(existing.paragraphs);
+      for (const sentenceId of Object.keys(backTranslationsPatch)) {
+        if (!knownIds.has(sentenceId)) {
+          throw new StorageError('Unknown sentence ID', 400);
+        }
+      }
+
+      const nextBackTranslations: Record<string, string> = {
+        ...(existing.backTranslations ?? {}),
+      };
+      for (const [sentenceId, text] of Object.entries(backTranslationsPatch)) {
+        if (text.trim().length === 0) {
+          delete nextBackTranslations[sentenceId];
+        } else {
+          nextBackTranslations[sentenceId] = text;
+        }
+      }
+
+      const updatedAt = new Date().toISOString();
+      const updatedArticle: Article = {
+        ...existing,
+        translations: existing.translations,
+        updatedAt,
+      };
+      if (Object.keys(nextBackTranslations).length > 0) {
+        updatedArticle.backTranslations = nextBackTranslations;
+      } else {
+        delete updatedArticle.backTranslations;
+      }
+
+      await this.writeArticleAtomic(updatedArticle);
+
+      const { reviewedCount } = countReviewStats(
+        updatedArticle.paragraphs,
+        updatedArticle.translations,
+        updatedArticle.backTranslations,
+      );
+      return { updatedAt, reviewedCount };
+    });
+  }
+
   async editSentences(
     id: string,
     request: SentenceEditRequest,
@@ -442,6 +524,11 @@ export class ArticleStorage {
           translations: edited.translations,
           updatedAt,
         };
+        if (Object.keys(edited.backTranslations).length > 0) {
+          updatedArticle.backTranslations = edited.backTranslations;
+        } else {
+          delete updatedArticle.backTranslations;
+        }
 
         await this.writeArticleAtomic(updatedArticle);
         return { article: updatedArticle, activeId: edited.activeId };

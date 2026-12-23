@@ -107,6 +107,61 @@
   transition: text-decoration-color var(--dur-micro, 160ms) var(--ease-open);
 }
 
+.article-body.is-review .sentence-trigger {
+  font-family: var(--font-sans);
+  font-size: var(--text-zh);
+  line-height: 1.62;
+  letter-spacing: 0.01em;
+}
+
+.article-body.is-review .sentence-text.is-zh-prompt {
+  font-family: var(--font-sans);
+  font-size: var(--text-zh);
+  line-height: 1.62;
+  letter-spacing: 0.01em;
+  color: var(--ink);
+}
+
+.sentence-block.is-unreviewable {
+  opacity: 0.34;
+}
+
+.sentence-block.is-unreviewable .sentence-trigger {
+  cursor: default;
+  font-family: var(--font-serif);
+  font-size: var(--text-en);
+  line-height: 1.72;
+  letter-spacing: 0;
+  color: var(--ink-muted);
+}
+
+.article-body.has-active .sentence-block.is-unreviewable {
+  opacity: 0.28;
+}
+
+.review-original {
+  margin: 0;
+}
+
+.review-original .writing-rule.is-static {
+  opacity: 1;
+  transform: scaleX(1);
+}
+
+.review-original-text {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-optical-sizing: auto;
+  font-feature-settings: "kern" 1, "liga" 1;
+  hanging-punctuation: first last;
+  text-wrap: pretty;
+  font-size: var(--text-en);
+  line-height: 1.72;
+  color: var(--ink-muted);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 .sentence-edit-actions {
   display: flex;
   justify-content: flex-end;
@@ -159,6 +214,14 @@
 
 /* Whisper-quiet underline cue when translations are hidden */
 :root[data-visibility="auto-hide"] .sentence-block.is-translated:not(.is-active) .sentence-text {
+  text-decoration: underline;
+  text-decoration-color: var(--translated-line);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 5px;
+  text-decoration-skip-ink: auto;
+}
+
+:root[data-visibility="auto-hide"] .article-body.is-review .sentence-block.is-reviewed:not(.is-active) .sentence-text {
   text-decoration: underline;
   text-decoration-color: var(--translated-line);
   text-decoration-thickness: 1.5px;
@@ -264,6 +327,16 @@
 .para-drawer-shell .editor-textarea {
   color: var(--ink);
   cursor: text;
+}
+
+.editor-textarea.is-en {
+  font-family: var(--font-serif);
+  font-optical-sizing: auto;
+  font-feature-settings: "kern" 1, "liga" 1;
+  font-size: var(--text-en);
+  line-height: 1.72;
+  letter-spacing: 0;
+  min-height: 1.72em;
 }
 
 /* =========================================================
@@ -462,8 +535,13 @@
 @media (forced-colors: active) {
   .sentence-trigger:focus-visible,
   .inline-sentence:focus-visible,
-  .quiet-edit-btn:focus-visible {
+  .quiet-edit-btn:focus-visible,
+  .review-toggle:focus-visible {
     outline-color: Highlight;
+  }
+
+  .sentence-block.is-unreviewable {
+    opacity: 1;
   }
 
   .sentence-block.is-active,

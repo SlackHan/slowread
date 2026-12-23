@@ -276,6 +276,125 @@ describe('ArticleStorage', () => {
     ).rejects.toMatchObject({ name: 'StorageError', statusCode: 400 });
   });
 
+  it('reads legacy articles without backTranslations and persists review patches atomically', async () => {
+    await storage.init();
+    const articlesDir = join(tempDir, 'articles');
+    const legacyPath = join(articlesDir, 'legacy-review.json');
+    await writeFile(
+      legacyPath,
+      `${JSON.stringify(
+        {
+          id: 'legacy-review',
+          title: 'Legacy Review',
+          paragraphs: [[{ id: 'p0-s0', text: 'Hello.' }, { id: 'p0-s1', text: 'World.' }]],
+          translations: { 'p0-s0': '你好。', 'p0-s1': '世界。' },
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+        null,
+        2,
+      )}\n`,
+      'utf-8',
+    );
+
+    const loaded = await storage.getArticle('legacy-review');
+    expect(loaded?.backTranslations).toBeUndefined();
+    expect(loaded?.translations).toEqual({ 'p0-s0': '你好。', 'p0-s1': '世界。' });
+
+    const patched = await storage.patchBackTranslations('legacy-review', {
+      'p0-s0': 'Hello.',
+      'p0-s1': 'World.',
+    });
+    expect(patched?.reviewedCount).toBe(2);
+
+    const cleared = await storage.patchBackTranslations('legacy-review', {
+      'p0-s1': '   ',
+    });
+    expect(cleared?.reviewedCount).toBe(1);
+
+    const stored = await storage.getArticle('legacy-review');
+    expect(stored?.translations).toEqual({ 'p0-s0': '你好。', 'p0-s1': '世界。' });
+    expect(stored?.backTranslations).toEqual({ 'p0-s0': 'Hello.' });
+
+    const raw = JSON.parse(await readFile(legacyPath, 'utf-8')) as {
+      translations: Record<string, string>;
+      backTranslations?: Record<string, string>;
+    };
+    expect(raw.translations).toEqual({ 'p0-s0': '你好。', 'p0-s1': '世界。' });
+    expect(raw.backTranslations).toEqual({ 'p0-s0': 'Hello.' });
+  });
+
+  it('rejects invalid back-translation payloads and unknown sentence IDs', async () => {
+    await storage.init();
+
+    await expect(
+      storage.patchBackTranslations(
+        SAMPLE_ARTICLE_ID,
+        'bad' as unknown as Record<string, string>,
+      ),
+    ).rejects.toMatchObject({ name: 'StorageError', statusCode: 400 });
+    await expect(
+      storage.patchBackTranslations(SAMPLE_ARTICLE_ID, {
+        'p0-s0': 12 as unknown as string,
+      }),
+    ).rejects.toMatchObject({ name: 'StorageError', statusCode: 400 });
+    await expect(
+      storage.patchBackTranslations(
+        SAMPLE_ARTICLE_ID,
+        JSON.parse('{"__proto__":"x"}'),
+      ),
+    ).rejects.toMatchObject({ name: 'StorageError', statusCode: 400 });
+    await expect(
+      storage.patchBackTranslations(SAMPLE_ARTICLE_ID, { 'p9-s0': 'Nope.' }),
+    ).rejects.toMatchObject({ name: 'StorageError', statusCode: 400 });
+    await expect(
+      storage.patchBackTranslations('../secret', { 'p0-s0': 'Hello.' }),
+    ).rejects.toMatchObject({ name: 'StorageError', statusCode: 400 });
+    expect(await storage.patchBackTranslations('does-not-exist', { 'p0-s0': 'Hello.' })).toBeNull();
+  });
+
+  it('remaps back-translations when sentences are merged or split', async () => {
+    const created = await storage.createArticle({
+      title: 'Back Translation Edit',
+      content: 'First sentence. Second sentence. Third sentence.',
+    });
+    await storage.patchTranslations(created.id, {
+      'p0-s0': '第一句。',
+      'p0-s1': '第二句。',
+      'p0-s2': '第三句。',
+    });
+    await storage.patchBackTranslations(created.id, {
+      'p0-s0': 'First sentence.',
+      'p0-s1': 'Second sentence.',
+      'p0-s2': 'Third sentence.',
+    });
+
+    const merged = await storage.editSentences(created.id, {
+      action: 'merge',
+      sentenceId: 'p0-s0',
+    });
+    expect(merged?.article.translations).toEqual({
+      'p0-s0': '第一句。第二句。',
+      'p0-s1': '第三句。',
+    });
+    expect(merged?.article.backTranslations).toEqual({
+      'p0-s0': 'First sentence. Second sentence.',
+      'p0-s1': 'Third sentence.',
+    });
+
+    const split = await storage.editSentences(created.id, {
+      action: 'split',
+      sentenceId: 'p0-s0',
+      offset: 15,
+    });
+    expect(split?.article.backTranslations?.['p0-s0']).toBe(
+      'First sentence. Second sentence.',
+    );
+    expect(split?.article.backTranslations?.['p0-s1']).toBeUndefined();
+    expect(split?.article.backTranslations?.['p0-s2']).toBe('Third sentence.');
+    expect(split?.article.translations['p0-s0']).toBe('第一句。第二句。');
+  });
+
   it('rejects non-string inputs and prototype keys with StorageError(400)', async () => {
     await storage.init();
 

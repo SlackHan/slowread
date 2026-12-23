@@ -8,6 +8,7 @@ export interface Article {
   title: string;
   paragraphs: ArticleSentence[][];
   translations: Record<string, string>;
+  backTranslations?: Record<string, string>;
   createdAt: string;
   updatedAt: string;
 }
@@ -33,6 +34,15 @@ export interface PatchTranslationsRequest {
 export interface PatchTranslationsResponse {
   updatedAt: string;
   translatedCount: number;
+}
+
+export interface PatchBackTranslationsRequest {
+  backTranslations: Record<string, string>;
+}
+
+export interface PatchBackTranslationsResponse {
+  updatedAt: string;
+  reviewedCount: number;
 }
 
 export interface MergeSentencesRequest {

@@ -13,6 +13,7 @@ import {
   editSentences,
   getArticle,
   listArticles,
+  patchBackTranslations,
   patchTranslations,
 } from './api/client.ts';
 import { ArticleReader } from './components/ArticleReader.tsx';
@@ -25,6 +26,7 @@ import {
 import type { LibraryTab } from './components/LibrarySheet.tsx';
 import { getIsMac, TopBar } from './components/TopBar.tsx';
 import type { LayoutMode, VisibilityMode } from './components/TopBar.tsx';
+import { countReviewStats } from './lib/reviewMode.ts';
 import type {
   Article,
   ArticleSummary,
@@ -121,6 +123,13 @@ function sortSummariesByUpdated(items: ArticleSummary[]): ArticleSummary[] {
   });
 }
 
+function collectSaveErrorArticleIds(
+  translationErrors: Map<string, string>,
+  backTranslationErrors: Map<string, string>,
+): Set<string> {
+  return new Set([...translationErrors.keys(), ...backTranslationErrors.keys()]);
+}
+
 function dragEventHasFiles(e: DragEvent): boolean {
   const types = e.dataTransfer?.types;
   if (!types) return false;
@@ -202,6 +211,10 @@ export function App() {
   const [articles, setArticles] = useState<ArticleSummary[]>([]);
   const [article, setArticle] = useState<Article | null>(null);
   const [translations, setTranslations] = useState<Record<string, string>>({});
+  const [backTranslations, setBackTranslations] = useState<Record<string, string>>(
+    {},
+  );
+  const [reviewMode, setReviewMode] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
 
   const [isLoading, setIsLoading] = useState(true);
@@ -218,9 +231,26 @@ export function App() {
   const [structureBusy, setStructureBusy] = useState(false);
   const structureBusyRef = useRef(false);
 
+  const { sentenceCount, translatedCount } = useMemo(() => {
+    if (!article) return { sentenceCount: 0, translatedCount: 0 };
+    return countStats(article.paragraphs, translations);
+  }, [article, translations]);
+
+  const { reviewableCount, reviewedCount } = useMemo(() => {
+    if (!article) return { reviewableCount: 0, reviewedCount: 0 };
+    return countReviewStats(article.paragraphs, translations, backTranslations);
+  }, [article, translations, backTranslations]);
+
+  const reviewModeActive = reviewMode && reviewableCount > 0;
+
   const pendingPatchesRef = useRef<Map<string, Record<string, string>>>(new Map());
+  const pendingBackPatchesRef = useRef<Map<string, Record<string, string>>>(
+    new Map(),
+  );
   const inFlightSavesRef = useRef<Map<string, Promise<void>>>(new Map());
-  const saveErrorsRef = useRef<Map<string, string>>(new Map());
+  const inFlightBackSavesRef = useRef<Map<string, Promise<void>>>(new Map());
+  const translationSaveErrorsRef = useRef<Map<string, string>>(new Map());
+  const backTranslationSaveErrorsRef = useRef<Map<string, string>>(new Map());
   const deletedIdsRef = useRef<Set<string>>(new Set());
   const activeArticleIdRef = useRef<string | null>(null);
   const libraryOpenRef = useRef(false);
@@ -292,26 +322,49 @@ export function App() {
     };
   }, [activeId]);
 
+  const hasArticleSaveError = useCallback((articleId: string) => {
+    return (
+      translationSaveErrorsRef.current.has(articleId) ||
+      backTranslationSaveErrorsRef.current.has(articleId)
+    );
+  }, []);
+
+  const clearArticleSaveErrors = useCallback((articleId: string) => {
+    translationSaveErrorsRef.current.delete(articleId);
+    backTranslationSaveErrorsRef.current.delete(articleId);
+  }, []);
+
   const syncSaveErrorUI = useCallback(() => {
-    const errors = saveErrorsRef.current;
-    if (errors.size === 0) {
+    const translationErrors = translationSaveErrorsRef.current;
+    const backErrors = backTranslationSaveErrorsRef.current;
+    const articleIds = collectSaveErrorArticleIds(translationErrors, backErrors);
+    if (articleIds.size === 0) {
       setSaveError(null);
       return;
     }
     const activeIdNow = activeArticleIdRef.current;
-    if (activeIdNow && errors.has(activeIdNow)) {
-      setSaveError(errors.get(activeIdNow) ?? '保存失败，点击重试');
+    if (activeIdNow && articleIds.has(activeIdNow)) {
+      setSaveError(
+        translationErrors.get(activeIdNow) ??
+          backErrors.get(activeIdNow) ??
+          '保存失败，点击重试',
+      );
       return;
     }
-    const firstErr = errors.values().next().value;
-    setSaveError(errors.size > 1 ? '部分文章保存失败，点击重试' : (firstErr ?? '保存失败，点击重试'));
+    const firstErr =
+      translationErrors.values().next().value ?? backErrors.values().next().value;
+    setSaveError(
+      articleIds.size > 1
+        ? '部分文章保存失败，点击重试'
+        : (firstErr ?? '保存失败，点击重试'),
+    );
   }, []);
 
   const runSave = useCallback(
     async (articleId: string, options?: { keepalive?: boolean }): Promise<void> => {
       if (deletedIdsRef.current.has(articleId)) {
         pendingPatchesRef.current.delete(articleId);
-        saveErrorsRef.current.delete(articleId);
+        translationSaveErrorsRef.current.delete(articleId);
         syncSaveErrorUI();
         return;
       }
@@ -343,11 +396,11 @@ export function App() {
             keepalive ? { keepalive: true } : undefined,
           );
           if (deletedIdsRef.current.has(articleId)) {
-            saveErrorsRef.current.delete(articleId);
+            translationSaveErrorsRef.current.delete(articleId);
             return;
           }
 
-          saveErrorsRef.current.delete(articleId);
+          translationSaveErrorsRef.current.delete(articleId);
           setArticles((prev) => {
             const updated = prev.map((item) => {
               if (item.id !== articleId) return item;
@@ -375,7 +428,7 @@ export function App() {
               ...patch,
               ...(newer ?? {}),
             });
-            saveErrorsRef.current.set(articleId, '保存失败，点击重试');
+            translationSaveErrorsRef.current.set(articleId, '保存失败，点击重试');
           }
         } finally {
           if (document.visibilityState === 'visible' || !keepalive) {
@@ -410,7 +463,7 @@ export function App() {
     (articleId: string, options?: { keepalive?: boolean }): Promise<void> => {
       if (deletedIdsRef.current.has(articleId)) {
         pendingPatchesRef.current.delete(articleId);
-        saveErrorsRef.current.delete(articleId);
+        translationSaveErrorsRef.current.delete(articleId);
         syncSaveErrorUI();
         return Promise.resolve();
       }
@@ -432,9 +485,15 @@ export function App() {
           inFlightSavesRef.current.delete(articleId);
         }
         const hasAnyPendingOrInFlight =
-          pendingPatchesRef.current.size > 0 || inFlightSavesRef.current.size > 0;
+          pendingPatchesRef.current.size > 0 ||
+          inFlightSavesRef.current.size > 0 ||
+          pendingBackPatchesRef.current.size > 0 ||
+          inFlightBackSavesRef.current.size > 0;
         if (!options?.keepalive) {
-          if (saveErrorsRef.current.size > 0) {
+          if (
+            translationSaveErrorsRef.current.size > 0 ||
+            backTranslationSaveErrorsRef.current.size > 0
+          ) {
             setSaveState('idle');
           } else if (!hasAnyPendingOrInFlight) {
             setSaveState('saved');
@@ -458,6 +517,162 @@ export function App() {
     [runSave, syncSaveErrorUI],
   );
 
+  const runBackSave = useCallback(
+    async (articleId: string, options?: { keepalive?: boolean }): Promise<void> => {
+      if (deletedIdsRef.current.has(articleId)) {
+        pendingBackPatchesRef.current.delete(articleId);
+        backTranslationSaveErrorsRef.current.delete(articleId);
+        syncSaveErrorUI();
+        return;
+      }
+
+      const pending = pendingBackPatchesRef.current.get(articleId);
+      if (!pending || Object.keys(pending).length === 0) {
+        pendingBackPatchesRef.current.delete(articleId);
+        return;
+      }
+      pendingBackPatchesRef.current.delete(articleId);
+
+      if (!options?.keepalive) {
+        if (savedResetTimerRef.current !== null) {
+          window.clearTimeout(savedResetTimerRef.current);
+          savedResetTimerRef.current = null;
+        }
+        setSaveState('saving');
+      }
+
+      let failed = false;
+      let keepalive = Boolean(options?.keepalive);
+      let patch = pending;
+
+      while (true) {
+        try {
+          const res = await patchBackTranslations(
+            articleId,
+            patch,
+            keepalive ? { keepalive: true } : undefined,
+          );
+          if (deletedIdsRef.current.has(articleId)) {
+            backTranslationSaveErrorsRef.current.delete(articleId);
+            return;
+          }
+
+          backTranslationSaveErrorsRef.current.delete(articleId);
+          setArticles((prev) => {
+            const updated = prev.map((item) => {
+              if (item.id !== articleId) return item;
+              if (item.updatedAt.localeCompare(res.updatedAt) > 0) return item;
+              return {
+                ...item,
+                updatedAt: res.updatedAt,
+              };
+            });
+            return libraryOpenRef.current ? updated : sortSummariesByUpdated(updated);
+          });
+
+          if (!keepalive) {
+            const savedAt = new Date(res.updatedAt);
+            const hh = String(savedAt.getHours()).padStart(2, '0');
+            const mm = String(savedAt.getMinutes()).padStart(2, '0');
+            setLastSavedTime(`${hh}:${mm}`);
+          }
+        } catch {
+          failed = true;
+          if (!deletedIdsRef.current.has(articleId)) {
+            const newer = pendingBackPatchesRef.current.get(articleId);
+            pendingBackPatchesRef.current.set(articleId, {
+              ...patch,
+              ...(newer ?? {}),
+            });
+            backTranslationSaveErrorsRef.current.set(articleId, '保存失败，点击重试');
+          }
+        } finally {
+          if (document.visibilityState === 'visible' || !keepalive) {
+            syncSaveErrorUI();
+          }
+        }
+
+        if (failed) return;
+
+        if (
+          keepalive ||
+          !pendingBackPatchesRef.current.has(articleId) ||
+          deletedIdsRef.current.has(articleId)
+        ) {
+          return;
+        }
+
+        const nextPending = pendingBackPatchesRef.current.get(articleId);
+        if (!nextPending || Object.keys(nextPending).length === 0) {
+          pendingBackPatchesRef.current.delete(articleId);
+          return;
+        }
+        pendingBackPatchesRef.current.delete(articleId);
+        patch = nextPending;
+        keepalive = false;
+      }
+    },
+    [syncSaveErrorUI],
+  );
+
+  const flushBackArticle = useCallback(
+    (articleId: string, options?: { keepalive?: boolean }): Promise<void> => {
+      if (deletedIdsRef.current.has(articleId)) {
+        pendingBackPatchesRef.current.delete(articleId);
+        backTranslationSaveErrorsRef.current.delete(articleId);
+        syncSaveErrorUI();
+        return Promise.resolve();
+      }
+
+      const existing = inFlightBackSavesRef.current.get(articleId);
+      if (existing) {
+        if (options?.keepalive && pendingBackPatchesRef.current.has(articleId)) {
+          return runBackSave(articleId, { keepalive: true });
+        }
+        return existing;
+      }
+
+      if (!pendingBackPatchesRef.current.has(articleId)) {
+        return Promise.resolve();
+      }
+
+      const promise = runBackSave(articleId, options).finally(() => {
+        if (inFlightBackSavesRef.current.get(articleId) === promise) {
+          inFlightBackSavesRef.current.delete(articleId);
+        }
+        const hasAnyPendingOrInFlight =
+          pendingPatchesRef.current.size > 0 ||
+          inFlightSavesRef.current.size > 0 ||
+          pendingBackPatchesRef.current.size > 0 ||
+          inFlightBackSavesRef.current.size > 0;
+        if (!options?.keepalive) {
+          if (
+            translationSaveErrorsRef.current.size > 0 ||
+            backTranslationSaveErrorsRef.current.size > 0
+          ) {
+            setSaveState('idle');
+          } else if (!hasAnyPendingOrInFlight) {
+            setSaveState('saved');
+            if (savedResetTimerRef.current !== null) {
+              window.clearTimeout(savedResetTimerRef.current);
+            }
+            savedResetTimerRef.current = window.setTimeout(() => {
+              setSaveState('idle');
+              savedResetTimerRef.current = null;
+            }, 3200);
+          }
+        }
+        if (document.visibilityState === 'visible' || !options?.keepalive) {
+          syncSaveErrorUI();
+        }
+      });
+
+      inFlightBackSavesRef.current.set(articleId, promise);
+      return promise;
+    },
+    [runBackSave, syncSaveErrorUI],
+  );
+
   const flushPendingSave = useCallback(
     async (options?: { keepalive?: boolean }) => {
       if (saveTimerRef.current !== null) {
@@ -468,14 +683,18 @@ export function App() {
       const ids = new Set<string>([
         ...pendingPatchesRef.current.keys(),
         ...inFlightSavesRef.current.keys(),
+        ...pendingBackPatchesRef.current.keys(),
+        ...inFlightBackSavesRef.current.keys(),
       ]);
       if (ids.size === 0) return;
 
       await Promise.allSettled(
-        Array.from(ids, (id) => flushArticle(id, options)),
+        Array.from(ids, (id) =>
+          Promise.all([flushArticle(id, options), flushBackArticle(id, options)]),
+        ),
       );
     },
-    [flushArticle],
+    [flushArticle, flushBackArticle],
   );
 
   const bumpLookupResetToken = useCallback(() => {
@@ -537,7 +756,10 @@ export function App() {
     };
 
     const handleOnline = () => {
-      if (pendingPatchesRef.current.size > 0) {
+      if (
+        pendingPatchesRef.current.size > 0 ||
+        pendingBackPatchesRef.current.size > 0
+      ) {
         void flushPendingSave();
       }
     };
@@ -562,6 +784,8 @@ export function App() {
       activeArticleIdRef.current = fetched.id;
       setArticle(fetched);
       setTranslations(fetched.translations);
+      setBackTranslations(fetched.backTranslations ?? {});
+      setReviewMode(false);
       setActiveId(null);
       syncSaveErrorUI();
       writeStoredLastArticleId(fetched.id);
@@ -582,12 +806,16 @@ export function App() {
         activeArticleIdRef.current = null;
         setArticle(null);
         setTranslations({});
+        setBackTranslations({});
+        setReviewMode(false);
         writeStoredLastArticleId(null);
         return;
       }
       activeArticleIdRef.current = result.article.id;
       setArticle(result.article);
       setTranslations(result.article.translations);
+      setBackTranslations(result.article.backTranslations ?? {});
+      setReviewMode(false);
       writeStoredLastArticleId(result.article.id);
     },
     [],
@@ -667,31 +895,40 @@ export function App() {
       if (
         nextId !== activeId &&
         article &&
-        pendingPatchesRef.current.has(article.id) &&
-        !saveErrorsRef.current.has(article.id)
+        (pendingPatchesRef.current.has(article.id) ||
+          pendingBackPatchesRef.current.has(article.id)) &&
+        !hasArticleSaveError(article.id)
       ) {
         if (saveTimerRef.current !== null) {
           window.clearTimeout(saveTimerRef.current);
           saveTimerRef.current = null;
         }
         void flushArticle(article.id);
+        void flushBackArticle(article.id);
       }
       setActiveId(nextId);
     },
-    [activeId, article, bumpLookupResetToken, flushArticle],
+    [
+      activeId,
+      article,
+      bumpLookupResetToken,
+      flushArticle,
+      flushBackArticle,
+      hasArticleSaveError,
+    ],
   );
 
   const handleSentenceEdit = useCallback(
     async (payload: SentenceEditRequest) => {
-      if (!article || structureBusyRef.current) return;
-
+      if (!article || structureBusyRef.current || reviewModeActive) return;
       structureBusyRef.current = true;
       setStructureBusy(true);
       try {
         await flushPendingSave();
         if (
-          saveErrorsRef.current.has(article.id) ||
-          pendingPatchesRef.current.has(article.id)
+          hasArticleSaveError(article.id) ||
+          pendingPatchesRef.current.has(article.id) ||
+          pendingBackPatchesRef.current.has(article.id)
         ) {
           if (activeArticleIdRef.current === article.id) {
             setNoticeError('请先保存当前译文，再调整句子');
@@ -704,6 +941,7 @@ export function App() {
         if (activeArticleIdRef.current !== article.id) return;
         setArticle(result.article);
         setTranslations(result.article.translations);
+        setBackTranslations(result.article.backTranslations ?? {});
         setActiveId(result.activeId);
         setArticles((prev) => {
           const summary = articleToSummary(result.article);
@@ -722,7 +960,7 @@ export function App() {
         setStructureBusy(false);
       }
     },
-    [article, bumpLookupResetToken, flushPendingSave],
+    [article, bumpLookupResetToken, flushPendingSave, hasArticleSaveError, reviewModeActive],
   );
 
   const handleMergeSentence = useCallback(
@@ -741,7 +979,7 @@ export function App() {
 
   const handleTranslationChange = useCallback(
     (sentenceId: string, value: string) => {
-      if (!article || structureBusyRef.current) return;
+      if (!article || structureBusyRef.current || reviewModeActive) return;
 
       setTranslations((prev) => ({ ...prev, [sentenceId]: value }));
 
@@ -759,8 +997,51 @@ export function App() {
         void flushPendingSave();
       }, SAVE_DEBOUNCE_MS);
     },
-    [article, flushPendingSave],
+    [article, flushPendingSave, reviewModeActive],
   );
+
+  const handleBackTranslationChange = useCallback(
+    (sentenceId: string, value: string) => {
+      if (!article || structureBusyRef.current || !reviewModeActive) return;
+
+      setBackTranslations((prev) => ({ ...prev, [sentenceId]: value }));
+
+      const existing = pendingBackPatchesRef.current.get(article.id);
+      if (existing) {
+        existing[sentenceId] = value;
+      } else {
+        pendingBackPatchesRef.current.set(article.id, { [sentenceId]: value });
+      }
+
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+      }
+      saveTimerRef.current = window.setTimeout(() => {
+        void flushPendingSave();
+      }, SAVE_DEBOUNCE_MS);
+    },
+    [article, flushPendingSave, reviewModeActive],
+  );
+
+  const handleToggleReview = useCallback(() => {
+    if (!article) return;
+    if (!reviewModeActive && reviewableCount === 0) return;
+
+    void (async () => {
+      await flushPendingSave();
+      bumpLookupResetToken();
+      runModeTransition(() => {
+        setReviewMode(!reviewModeActive);
+        setActiveId(null);
+      });
+    })();
+  }, [
+    article,
+    bumpLookupResetToken,
+    flushPendingSave,
+    reviewModeActive,
+    reviewableCount,
+  ]);
 
   const handleSelectArticle = useCallback(
     async (id: string) => {
@@ -788,6 +1069,8 @@ export function App() {
       activeArticleIdRef.current = created.id;
       setArticle(created);
       setTranslations(created.translations);
+      setBackTranslations(created.backTranslations ?? {});
+      setReviewMode(false);
       setActiveId(null);
       setLoadError(null);
       setNoticeError(null);
@@ -800,10 +1083,13 @@ export function App() {
   const handleDeleteArticle = useCallback(
     async (id: string) => {
       const pendingBackup = pendingPatchesRef.current.get(id);
-      const errorBackup = saveErrorsRef.current.get(id);
+      const pendingBackBackup = pendingBackPatchesRef.current.get(id);
+      const translationErrorBackup = translationSaveErrorsRef.current.get(id);
+      const backTranslationErrorBackup = backTranslationSaveErrorsRef.current.get(id);
       deletedIdsRef.current.add(id);
       pendingPatchesRef.current.delete(id);
-      saveErrorsRef.current.delete(id);
+      pendingBackPatchesRef.current.delete(id);
+      clearArticleSaveErrors(id);
       syncSaveErrorUI();
 
       try {
@@ -814,8 +1100,18 @@ export function App() {
           const current = pendingPatchesRef.current.get(id);
           pendingPatchesRef.current.set(id, { ...pendingBackup, ...(current ?? {}) });
         }
-        if (errorBackup) {
-          saveErrorsRef.current.set(id, errorBackup);
+        if (pendingBackBackup) {
+          const current = pendingBackPatchesRef.current.get(id);
+          pendingBackPatchesRef.current.set(id, {
+            ...pendingBackBackup,
+            ...(current ?? {}),
+          });
+        }
+        if (translationErrorBackup) {
+          translationSaveErrorsRef.current.set(id, translationErrorBackup);
+        }
+        if (backTranslationErrorBackup) {
+          backTranslationSaveErrorsRef.current.set(id, backTranslationErrorBackup);
         }
         syncSaveErrorUI();
         throw err;
@@ -834,11 +1130,13 @@ export function App() {
           activeArticleIdRef.current = null;
           setArticle(null);
           setTranslations({});
+          setBackTranslations({});
+          setReviewMode(false);
           writeStoredLastArticleId(null);
         }
       }
     },
-    [article?.id, loadArticleById, syncSaveErrorUI],
+    [article?.id, clearArticleSaveErrors, loadArticleById, syncSaveErrorUI],
   );
 
   // Global drag-and-drop for .txt / .md files anywhere on the window
@@ -930,11 +1228,6 @@ export function App() {
     };
   }, [libraryOpen, handleCreateArticle, closeLibrary]);
 
-  const { sentenceCount, translatedCount } = useMemo(() => {
-    if (!article) return { sentenceCount: 0, translatedCount: 0 };
-    return countStats(article.paragraphs, translations);
-  }, [article, translations]);
-
   const libraryArticles = useMemo(() => {
     if (!article) return articles;
     return articles.map((item) =>
@@ -943,6 +1236,9 @@ export function App() {
   }, [articles, article, translatedCount]);
 
   const isArticleComplete = sentenceCount > 0 && translatedCount >= sentenceCount;
+  const isReviewComplete =
+    reviewableCount > 0 && reviewedCount >= reviewableCount;
+  const canReview = reviewableCount > 0;
   const shortcutLabel = getIsMac() ? '⌘K' : 'Ctrl+K';
   const lookupKeyLabel = getIsMac() ? '⌥' : 'Alt';
 
@@ -981,10 +1277,15 @@ export function App() {
       <TopBar
         translatedCount={translatedCount}
         sentenceCount={sentenceCount}
+        reviewMode={reviewModeActive}
+        canReview={canReview}
+        reviewedCount={reviewedCount}
+        reviewableCount={reviewableCount}
         layout={layout}
         visibility={visibility}
         onLayoutChange={handleLayoutChange}
         onVisibilityChange={handleVisibilityChange}
+        onToggleReview={handleToggleReview}
         onOpenLibrary={() => openLibrary('list')}
       />
 
@@ -1059,6 +1360,8 @@ export function App() {
                 articleId={article.id}
                 paragraphs={article.paragraphs}
                 translations={translations}
+                backTranslations={backTranslations}
+                reviewMode={reviewModeActive}
                 layout={layout}
                 visibility={visibility}
                 activeId={activeId}
@@ -1067,13 +1370,44 @@ export function App() {
                 structureBusy={structureBusy}
                 onActiveIdChange={handleActiveIdChange}
                 onTranslationChange={handleTranslationChange}
+                onBackTranslationChange={handleBackTranslationChange}
                 onMergeSentence={handleMergeSentence}
                 onSplitSentence={handleSplitSentence}
               />
             </div>
 
             <footer className="sheet-footer">
-              {isArticleComplete ? (
+              {reviewModeActive ? (
+                isReviewComplete ? (
+                  <span className="completion-note">
+                    <svg
+                      className="completion-icon"
+                      width="14"
+                      height="14"
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.75"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle cx="8" cy="8" r="6" opacity="0.32" />
+                      <path d="M5.2 8.2L7.1 10.1L10.9 6.1" />
+                    </svg>
+                    <span>回译已完成 · {reviewableCount} 句</span>
+                  </span>
+                ) : (
+                  <span>
+                    回译 {reviewedCount} / {reviewableCount}
+                    {' · '}
+                    <kbd className="kbd-key">{lookupKeyLabel}</kbd>
+                    {'R 对照原文 · '}
+                    <kbd className="kbd-key">Esc</kbd>
+                    {' 收起'}
+                  </span>
+                )
+              ) : isArticleComplete ? (
                 <span className="completion-note">
                   <svg
                     className="completion-icon"

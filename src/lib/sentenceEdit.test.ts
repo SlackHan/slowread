@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ArticleSentence } from '../types/article.ts';
 import {
   canMergeSentence,
+  joinBackTranslations,
   joinSentenceTexts,
   joinTranslations,
   mergeAdjacentSentences,
@@ -12,12 +13,18 @@ import {
 function articleOf(
   paragraphs: string[][],
   translations: Record<string, string> = {},
-): { paragraphs: ArticleSentence[][]; translations: Record<string, string> } {
+  backTranslations: Record<string, string> = {},
+): {
+  paragraphs: ArticleSentence[][];
+  translations: Record<string, string>;
+  backTranslations: Record<string, string>;
+} {
   return {
     paragraphs: paragraphs.map((sentences, pIdx) =>
       sentences.map((text, sIdx) => ({ id: `p${pIdx}-s${sIdx}`, text })),
     ),
     translations,
+    backTranslations,
   };
 }
 
@@ -29,6 +36,8 @@ describe('join helpers', () => {
     expect(joinTranslations('  仅左句  ', '')).toBe('仅左句');
     expect(joinTranslations(undefined, '仅右句')).toBe('仅右句');
     expect(joinTranslations('   ', undefined)).toBe('');
+    expect(joinBackTranslations('Hello.', 'World.')).toBe('Hello. World.');
+    expect(joinBackTranslations('  Left only  ', '')).toBe('Left only');
   });
 });
 
@@ -54,6 +63,24 @@ describe('mergeAdjacentSentences', () => {
       'p1-s0': '下一段。',
     });
     expect(result.activeId).toBe('p0-s0');
+    expect(result.backTranslations).toEqual({});
+  });
+
+  it('remaps back-translations alongside translations when merging', () => {
+    const source = articleOf(
+      [['First sentence.', 'Second sentence.', 'Third sentence.']],
+      { 'p0-s0': '第一句。', 'p0-s2': '第三句。' },
+      { 'p0-s0': 'First sentence.', 'p0-s1': 'Second sentence.', 'p0-s2': 'Third sentence.' },
+    );
+    const result = mergeAdjacentSentences(source, 'p0-s0');
+    expect(result.translations).toEqual({
+      'p0-s0': '第一句。',
+      'p0-s1': '第三句。',
+    });
+    expect(result.backTranslations).toEqual({
+      'p0-s0': 'First sentence. Second sentence.',
+      'p0-s1': 'Third sentence.',
+    });
   });
 
   it('merges the last sentence with the previous one', () => {
@@ -142,6 +169,20 @@ describe('splitSentenceAtOffset', () => {
       'p0-s2': '下一句。',
     });
     expect(result.activeId).toBe('p0-s0');
+  });
+
+  it('keeps the original back-translation on the left sentence and reindexes later keys', () => {
+    const source = articleOf(
+      [['Hello brave world.', 'Next.']],
+      { 'p0-s0': '你好，勇敢的世界。', 'p0-s1': '下一句。' },
+      { 'p0-s0': 'Hello brave world.', 'p0-s1': 'Next.' },
+    );
+    const result = splitSentenceAtOffset(source, 'p0-s0', 6);
+    expect(result.backTranslations).toEqual({
+      'p0-s0': 'Hello brave world.',
+      'p0-s2': 'Next.',
+    });
+    expect(result.backTranslations['p0-s1']).toBeUndefined();
   });
 
   it('trims whitespace around the cut and still rejects empty or edge splits', () => {
