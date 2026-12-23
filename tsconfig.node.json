@@ -19,5 +19,5 @@
     "noUncheckedSideEffectImports": true,
     "types": ["node"]
   },
-  "include": ["vite.config.ts", "server", "src/lib/segmenter.ts", "src/types/article.ts", "src/types/dict.ts"]
+  "include": ["vite.config.ts", "server", "src/lib/segmenter.ts", "src/lib/sentenceEdit.ts", "src/types/article.ts", "src/types/dict.ts"]
 }

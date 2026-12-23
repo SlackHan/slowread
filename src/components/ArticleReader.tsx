@@ -16,6 +16,7 @@ import {
   getCachedWord,
   lookupWord,
 } from '../api/dictClient.ts';
+import { canMergeSentence } from '../lib/sentenceEdit.ts';
 import type { ArticleSentence } from '../types/article.ts';
 import type { LayoutMode, VisibilityMode } from './TopBar.tsx';
 import { WordPopover } from './WordPopover.tsx';
@@ -31,8 +32,11 @@ interface ArticleReaderProps {
   activeId: string | null;
   isDialogOpen: boolean;
   lookupResetToken: number;
+  structureBusy: boolean;
   onActiveIdChange: (id: string | null) => void;
   onTranslationChange: (sentenceId: string, value: string) => void;
+  onMergeSentence: (sentenceId: string) => void;
+  onSplitSentence: (sentenceId: string, offset: number) => void;
 }
 
 interface IndexedSentence {
@@ -203,6 +207,90 @@ function syncTextareaHeightFallback(el: HTMLTextAreaElement | null): void {
   el.style.height = `${el.scrollHeight}px`;
 }
 
+function readTextOffsetAtPoint(
+  container: Element,
+  clientX: number,
+  clientY: number,
+): number | null {
+  const doc = document as DocumentWithCaretPosition;
+  let textNode: Node | null = null;
+  let offset = 0;
+
+  if (typeof doc.caretPositionFromPoint === 'function') {
+    const pos = doc.caretPositionFromPoint(clientX, clientY);
+    if (pos) {
+      textNode = pos.offsetNode;
+      offset = pos.offset;
+    }
+  } else if (typeof doc.caretRangeFromPoint === 'function') {
+    const range = doc.caretRangeFromPoint(clientX, clientY);
+    if (range) {
+      textNode = range.startContainer;
+      offset = range.startOffset;
+    }
+  }
+
+  if (!textNode || !container.contains(textNode)) return null;
+
+  if (textNode.nodeType === Node.TEXT_NODE) {
+    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+    let total = 0;
+    let current = walker.nextNode();
+    while (current) {
+      if (current === textNode) {
+        return total + Math.min(Math.max(offset, 0), current.textContent?.length ?? 0);
+      }
+      total += current.textContent?.length ?? 0;
+      current = walker.nextNode();
+    }
+    return null;
+  }
+
+  return null;
+}
+
+function SentenceEditActions({
+  canMerge,
+  splitting,
+  disabled,
+  onMerge,
+  onToggleSplit,
+}: {
+  canMerge: boolean;
+  splitting: boolean;
+  disabled: boolean;
+  onMerge: () => void;
+  onToggleSplit: () => void;
+}) {
+  return (
+    <div className="sentence-edit-actions">
+      <button
+        type="button"
+        className="quiet-edit-btn"
+        disabled={disabled || !canMerge}
+        onClick={(e) => {
+          e.stopPropagation();
+          onMerge();
+        }}
+      >
+        合并
+      </button>
+      <button
+        type="button"
+        className={`quiet-edit-btn${splitting ? ' is-armed' : ''}`}
+        disabled={disabled}
+        aria-pressed={splitting}
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggleSplit();
+        }}
+      >
+        拆分
+      </button>
+    </div>
+  );
+}
+
 export function ArticleReader({
   articleId,
   paragraphs,
@@ -212,8 +300,11 @@ export function ArticleReader({
   activeId,
   isDialogOpen,
   lookupResetToken,
+  structureBusy,
   onActiveIdChange,
   onTranslationChange,
+  onMergeSentence,
+  onSplitSentence,
 }: ArticleReaderProps) {
   const isContinuous = layout === 'magazine' && visibility === 'auto-hide';
 
@@ -232,6 +323,8 @@ export function ArticleReader({
   const drawerBreathAnimRef = useRef<Animation | null>(null);
 
   const lookupScope = `${articleId}\0${activeId ?? ''}\0${layout}\0${visibility}\0${isDialogOpen ? '1' : '0'}\0${lookupResetToken}`;
+  const [splitArmedScope, setSplitArmedScope] = useState<string | null>(null);
+  const splitModeRef = useRef(false);
   const [wordLookup, setWordLookup] = useState<(ActiveWordLookup & { scope: string }) | null>(
     null,
   );
@@ -246,6 +339,12 @@ export function ArticleReader({
   useEffect(() => {
     wordLookupOpenRef.current = visibleLookup !== null;
   }, [visibleLookup]);
+
+  const splitMode = splitArmedScope === lookupScope;
+
+  useEffect(() => {
+    splitModeRef.current = splitMode;
+  }, [splitMode]);
 
   const dismissLookup = useCallback(() => {
     lookupSeqRef.current += 1;
@@ -466,7 +565,7 @@ export function ArticleReader({
 
   const handleSentenceMouseUp = useCallback(
     (e: ReactMouseEvent<HTMLElement>) => {
-      if (e.altKey) return;
+      if (e.altKey || splitModeRef.current) return;
       const result = readWordSelectionIn(e.currentTarget);
       if (!result) return;
       openWordLookup(result.query, result.anchorRect);
@@ -493,10 +592,22 @@ export function ArticleReader({
         return;
       }
 
+      if (splitModeRef.current && activeId === id) {
+        const offset = readTextOffsetAtPoint(e.currentTarget, e.clientX, e.clientY);
+        if (offset !== null) {
+          onSplitSentence(id, offset);
+        }
+        return;
+      }
+
+      if (splitModeRef.current) {
+        setSplitArmedScope(null);
+      }
+
       // Single-click always lifts or collapses immediately (0ms, zero timers)
       toggleSentence(id);
     },
-    [dismissLookup, openWordLookup, toggleSentence],
+    [activeId, dismissLookup, onSplitSentence, openWordLookup, toggleSentence],
   );
 
   const moveSentence = useCallback(
@@ -613,6 +724,7 @@ export function ArticleReader({
           target.closest('.sentence-block') ||
           target.closest('.inline-sentence') ||
           target.closest('.para-drawer-shell') ||
+          target.closest('.sentence-edit-actions') ||
           target.closest('.topbar') ||
           target.closest('[popover]') ||
           target.closest('dialog'))
@@ -642,6 +754,10 @@ export function ArticleReader({
         e.preventDefault();
         if (wordLookupOpenRef.current) {
           dismissLookup();
+          return;
+        }
+        if (splitModeRef.current) {
+          setSplitArmedScope(null);
           return;
         }
         if (activeId !== null) {
@@ -684,6 +800,39 @@ export function ArticleReader({
     return () => document.removeEventListener('keydown', handleDocumentKeyDown);
   }, [activeId, isDialogOpen, flatSentences, translations, activate]);
 
+  const handleStructureShortcut = useCallback(
+    (e: KeyboardEvent) => {
+      if (!activeId || isDialogOpen || structureBusy) return false;
+      if (e.isComposing || e.keyCode === 229) return false;
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return false;
+
+      const isMergeKey = e.code === 'KeyM' || e.key.toLowerCase() === 'm';
+      const isSplitKey = e.code === 'KeyS' || e.key.toLowerCase() === 's';
+      if (isMergeKey) {
+        e.preventDefault();
+        if (canMergeSentence(paragraphs, activeId)) {
+          onMergeSentence(activeId);
+        }
+        return true;
+      }
+      if (isSplitKey) {
+        e.preventDefault();
+        setSplitArmedScope((prev) => (prev === lookupScope ? null : lookupScope));
+        return true;
+      }
+      return false;
+    },
+    [activeId, isDialogOpen, lookupScope, onMergeSentence, paragraphs, structureBusy],
+  );
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      handleStructureShortcut(e);
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [handleStructureShortcut]);
+
   const handleEditorKeyDown = (
     e: ReactKeyboardEvent<HTMLTextAreaElement>,
     sentenceId: string | null,
@@ -710,6 +859,11 @@ export function ArticleReader({
         dismissLookup();
         return;
       }
+      if (splitModeRef.current) {
+        e.stopPropagation();
+        setSplitArmedScope(null);
+        return;
+      }
       activate(null);
     }
   };
@@ -717,7 +871,9 @@ export function ArticleReader({
   return (
     <article
       ref={articleRef}
-      className={`article-body${activeSentence !== null ? ' has-active' : ''}`}
+      className={`article-body${activeSentence !== null ? ' has-active' : ''}${
+        splitMode ? ' is-splitting' : ''
+      }`}
     >
       {paragraphs.map((para, pIdx) => {
         if (isContinuous) {
@@ -835,6 +991,19 @@ export function ArticleReader({
                         下一句
                       </button>
                     </form>
+                    {isDrawerOpen && activeSentence ? (
+                      <SentenceEditActions
+                        canMerge={canMergeSentence(paragraphs, activeSentence.id)}
+                        splitting={splitMode}
+                        disabled={structureBusy}
+                        onMerge={() => onMergeSentence(activeSentence.id)}
+                        onToggleSplit={() =>
+                          setSplitArmedScope((prev) =>
+                            prev === lookupScope ? null : lookupScope,
+                          )
+                        }
+                      />
+                    ) : null}
                   </div>
                 </div>
               </div>
@@ -947,6 +1116,20 @@ export function ArticleReader({
                       </form>
                     </div>
                   </div>
+
+                  {isActive ? (
+                    <SentenceEditActions
+                      canMerge={canMergeSentence(paragraphs, sentence.id)}
+                      splitting={splitMode}
+                      disabled={structureBusy}
+                      onMerge={() => onMergeSentence(sentence.id)}
+                      onToggleSplit={() =>
+                        setSplitArmedScope((prev) =>
+                          prev === lookupScope ? null : lookupScope,
+                        )
+                      }
+                    />
+                  ) : null}
                 </div>
               );
             })}

@@ -44,6 +44,7 @@ npm run app
 - **开始翻译**：点击任意英文句子，卡片轻浮托起后直接打字；再次点击同一句或点击空白处收起。
 - **离线查词**：按住 `Alt`（macOS 为 `Option`）单击任意英文单词，或直接拖选 1 至 3 个词，上方/下方即会浮现极简释义纸签（基于本地离线 ECDICT 词库，含音标、原形还原与精简释义；输入译文时无需丢焦点）；按 `Esc` 优先收起查词浮层，再按一次收起当前句。
 - **键盘心流**：`Enter` / `Tab` 切下一句（已做中文输入法防误触）、`Shift+Tab` 上一句、`Shift+Enter` 换行、`Esc` 退出聚光、`Ctrl/Cmd+K` 快速打开/关闭文章库。
+- **句子微调**：当前句激活后，可点安静的 `合并` / `拆分`（或 `Alt/Option+M` 合并、`Alt/Option+S` 进入拆分后再点英文切分位置）。合并仅限同一自然段内的相邻句；拆分会保留原译文在左句。调整前会先落盘未保存译文，刷新后结构与译文仍在。
 - **导入文章**：点击左上角 `Slow Reading`（或按 `Ctrl/Cmd+K`）打开文章库与导入浮层，或直接将 `.txt` / `.md` / `.markdown` 文件拖入页面（自动清理 YAML frontmatter、分隔线与标题井号）。
 - **静默反馈**：底部安静显示自动保存状态（`本地自动保存` / `正在保存…` / `已保存 HH:MM`）；全文译完后自动切换为完成提示与进度圆环对勾。
 - **数据存储**：你的所有文章和译文进度均以明文 JSON 实时自动保存在本地 `data/articles/` 目录（已加入 `.gitignore`，不会混入代码版本库）。首次运行若目录为空，会自动载入内置开始文档 `server/seed/sample.txt`。
@@ -60,7 +61,7 @@ npm run app
 ├── src/
 │   ├── api/                  # 本地 REST API 客户端
 │   ├── components/           # TopBar、SegmentedControl、ArticleReader、LibrarySheet、ErrorBoundary
-│   ├── lib/                  # 英文分句引擎与单元测试
+│   ├── lib/                  # 英文分句引擎、句子合并/拆分与单元测试
 │   ├── styles/               # tokens.css 与 global.css
 │   └── types/                # 前后端共享类型
 ├── server/

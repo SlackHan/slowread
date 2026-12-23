@@ -10,6 +10,7 @@ import { flushSync } from 'react-dom';
 import {
   createArticle,
   deleteArticle,
+  editSentences,
   getArticle,
   listArticles,
   patchTranslations,
@@ -28,6 +29,7 @@ import type {
   Article,
   ArticleSummary,
   CreateArticleRequest,
+  SentenceEditRequest,
 } from './types/article.ts';
 
 const LAYOUT_STORAGE_KEY = 'ep-layout';
@@ -213,6 +215,8 @@ export function App() {
   const [libraryInitialTab, setLibraryInitialTab] =
     useState<LibraryTab>('list');
   const [isWindowDragging, setIsWindowDragging] = useState(false);
+  const [structureBusy, setStructureBusy] = useState(false);
+  const structureBusyRef = useRef(false);
 
   const pendingPatchesRef = useRef<Map<string, Record<string, string>>>(new Map());
   const inFlightSavesRef = useRef<Map<string, Promise<void>>>(new Map());
@@ -677,9 +681,67 @@ export function App() {
     [activeId, article, bumpLookupResetToken, flushArticle],
   );
 
+  const handleSentenceEdit = useCallback(
+    async (payload: SentenceEditRequest) => {
+      if (!article || structureBusyRef.current) return;
+
+      structureBusyRef.current = true;
+      setStructureBusy(true);
+      try {
+        await flushPendingSave();
+        if (
+          saveErrorsRef.current.has(article.id) ||
+          pendingPatchesRef.current.has(article.id)
+        ) {
+          if (activeArticleIdRef.current === article.id) {
+            setNoticeError('请先保存当前译文，再调整句子');
+          }
+          return;
+        }
+
+        setNoticeError(null);
+        const result = await editSentences(article.id, payload);
+        if (activeArticleIdRef.current !== article.id) return;
+        setArticle(result.article);
+        setTranslations(result.article.translations);
+        setActiveId(result.activeId);
+        setArticles((prev) => {
+          const summary = articleToSummary(result.article);
+          const updated = prev.map((item) =>
+            item.id === summary.id ? summary : item,
+          );
+          return libraryOpenRef.current ? updated : sortSummariesByUpdated(updated);
+        });
+        bumpLookupResetToken();
+      } catch (err) {
+        if (activeArticleIdRef.current === article.id) {
+          setNoticeError(err instanceof Error ? err.message : '无法调整句子');
+        }
+      } finally {
+        structureBusyRef.current = false;
+        setStructureBusy(false);
+      }
+    },
+    [article, bumpLookupResetToken, flushPendingSave],
+  );
+
+  const handleMergeSentence = useCallback(
+    (sentenceId: string) => {
+      void handleSentenceEdit({ action: 'merge', sentenceId });
+    },
+    [handleSentenceEdit],
+  );
+
+  const handleSplitSentence = useCallback(
+    (sentenceId: string, offset: number) => {
+      void handleSentenceEdit({ action: 'split', sentenceId, offset });
+    },
+    [handleSentenceEdit],
+  );
+
   const handleTranslationChange = useCallback(
     (sentenceId: string, value: string) => {
-      if (!article) return;
+      if (!article || structureBusyRef.current) return;
 
       setTranslations((prev) => ({ ...prev, [sentenceId]: value }));
 
@@ -1002,8 +1064,11 @@ export function App() {
                 activeId={activeId}
                 isDialogOpen={libraryOpen}
                 lookupResetToken={lookupResetToken}
+                structureBusy={structureBusy}
                 onActiveIdChange={handleActiveIdChange}
                 onTranslationChange={handleTranslationChange}
+                onMergeSentence={handleMergeSentence}
+                onSplitSentence={handleSplitSentence}
               />
             </div>
 

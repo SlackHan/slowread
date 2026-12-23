@@ -34,3 +34,22 @@ export interface PatchTranslationsResponse {
   updatedAt: string;
   translatedCount: number;
 }
+
+export interface MergeSentencesRequest {
+  action: 'merge';
+  sentenceId: string;
+  withSentenceId?: string;
+}
+
+export interface SplitSentenceRequest {
+  action: 'split';
+  sentenceId: string;
+  offset: number;
+}
+
+export type SentenceEditRequest = MergeSentencesRequest | SplitSentenceRequest;
+
+export interface SentenceEditResponse {
+  article: Article;
+  activeId: string;
+}

@@ -7,7 +7,6 @@
   - No accounts, auth, cloud sync, or multi-user backend.
   - No pure-Chinese reading mode or Markdown/TXT export toolbar.
   - No AI translation/grading unless requested in a future milestone.
-  - No manual sentence merge/split controls yet.
 
 ## 2. Architecture & File Map
 - **Stack**: Vite 6 + React 19 + TypeScript 5.8 + native modular CSS with Design Tokens (no Tailwind, no UI component library) + Vitest 3.
@@ -15,17 +14,18 @@
 - **Directory map**:
   - `src/styles/tokens.css`, `src/styles/global.css`, `src/styles/topbar.css`, `src/styles/reader.css`, `src/styles/library.css`, `src/styles/word-popover.css` — Modular stylesheets covering Warm Paper optical tokens (5 paired Light/Dark palettes), shared canvas/footer/skeleton primitives, TopBar/SegmentedControl/Theme popover, Paper Lift editorial & magazine reader, native Library `<dialog>`, and whisper-quiet word lookup popover.
   - `src/lib/segmenter.ts` (+ `.test.ts`) — Pure English sentence segmentation (`Intl.Segmenter` + abbreviation/acronym/decimal/quote/URL protection, plus BOM, YAML frontmatter, thematic break, and Markdown heading stripping).
+  - `src/lib/sentenceEdit.ts` (+ `.test.ts`) — Pure same-paragraph merge / interior split helpers with translation remapping and `p<pIdx>-s<sIdx>` reindexing.
   - `src/types/article.ts`, `src/types/dict.ts` — Shared frontend/backend types (`p<pIdx>-s<sIdx>` sentence IDs and compact dictionary lookup entries).
   - `src/api/client.ts`, `src/api/dictClient.ts` — Typed REST clients (`keepalive` unload flush, 15s timeout, empty/content-type handling; LRU-cached dictionary lookup client).
   - `src/components/TopBar.tsx` — Minimal single-line header, compositor `scaleX` progress rail, `SegmentedControl` pills, radial View Transition Light/Dark toggle, and Library trigger.
   - `src/components/SegmentedControl.tsx` — Reusable native radio pill with subpixel-measured sliding spring thumb.
-  - `src/components/ArticleReader.tsx` — Persistent-DOM reader implementing both Editorial (`分句流`) and Continuous Magazine (`自然段`) modes, plus `Alt/Option+Click` & short-selection word lookup integration.
+  - `src/components/ArticleReader.tsx` — Persistent-DOM reader implementing both Editorial (`分句流`) and Continuous Magazine (`自然段`) modes, plus `Alt/Option+Click` & short-selection word lookup integration, and quiet same-paragraph merge/split micro-controls.
   - `src/components/WordPopover.tsx` — Zero-chrome floating Paper Lift slip displaying headword, phonetic, optional `→ lemma`, and up to 4 concise Chinese definitions.
   - `src/components/LibrarySheet.tsx` — Native `<dialog>` with `ProgressRing` indicators for switching/deleting articles and importing `.txt`/`.md`/`.markdown` or pasted text.
   - `src/components/ErrorBoundary.tsx` — Top-level calm crash recovery screen (`纸面暂歇`).
   - `server/storage.ts` (+ `.test.ts`) — Atomic JSON persistence (`data/articles/<id>.json`), strict ID regex validation, per-article write lock, Windows `renameWithRetry`, corrupt-JSON resilience, and first-run seeding from `server/seed/sample.txt`.
   - `server/dictionary.ts` (+ `.test.ts`) — Read-only offline ECDICT SQLite lookup (`node:sqlite`, `data/dict/ecdict.db`) with `exchange` lemma resolution, rule-based suffix stripping, Cyrillic schwa normalization, and concise POS gloss formatting.
-  - `server/apiHandler.ts` (+ `.test.ts`) — REST handler (`GET/POST /api/articles`, `GET/DELETE /api/articles/:id`, `PATCH /api/articles/:id/translations`, `GET /api/dict?q=<word>`).
+  - `server/apiHandler.ts` (+ `.test.ts`) — REST handler (`GET/POST /api/articles`, `GET/DELETE /api/articles/:id`, `PATCH /api/articles/:id/translations`, `POST /api/articles/:id/sentences`, `GET /api/dict?q=<word>`).
   - `scripts/setup-dict.mjs` — One-command downloader & SQLite builder for the local offline ECDICT database (`data/dict/ecdict.db`).
   - `server/seed/sample.txt` — Built-in starter article shipped with the app.
   - `data/articles/*.json`, `data/dict/ecdict.db` — Local-only user translation archives & offline dictionary (**gitignored**; never commit local data).
