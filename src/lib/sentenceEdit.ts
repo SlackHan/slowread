@@ -23,7 +23,215 @@ export interface SentenceEditResult {
   activeId: string;
 }
 
+export interface SplitBoundary {
+  offset: number;
+  gapStart: number;
+  gapEnd: number;
+}
+
 const LEXICAL_CONTENT_RE = /[\p{L}\p{N}]/u;
+const SENTENCE_ID_RE = /^p(\d+)-s(\d+)$/;
+const SENTENCE_END_PUNCT_RE = /[.!?。！？;；:：,，—\u2014]$/;
+
+function isValidSplitCut(source: string, offset: number): boolean {
+  if (offset <= 0 || offset >= source.length) return false;
+  const leftText = source.slice(0, offset).trim();
+  const rightText = source.slice(offset).trim();
+  return (
+    leftText.length > 0 &&
+    rightText.length > 0 &&
+    hasLexicalContent(leftText) &&
+    hasLexicalContent(rightText)
+  );
+}
+
+export function listSplitBoundaries(source: string): SplitBoundary[] {
+  if (!source || source.length < 2) return [];
+
+  const seen = new Set<number>();
+  const candidates: SplitBoundary[] = [];
+
+  const addCandidate = (offset: number, gapStart: number, gapEnd: number) => {
+    if (seen.has(offset)) return;
+    if (!isValidSplitCut(source, offset)) return;
+    seen.add(offset);
+    candidates.push({ offset, gapStart, gapEnd });
+  };
+
+  for (const match of source.matchAll(/\s+/g)) {
+    const gapStart = match.index;
+    const gapEnd = gapStart + match[0].length;
+    addCandidate(gapStart, gapStart, gapEnd);
+  }
+
+  for (const match of source.matchAll(/[\u2014—]+/g)) {
+    const start = match.index;
+    const end = start + match[0].length;
+    // Only add tight em-dash edges when not already bordered by whitespace
+    if (start > 0 && !/\s/.test(source[start - 1])) {
+      addCandidate(start, start, start);
+    }
+    if (end < source.length && !/\s/.test(source[end])) {
+      addCandidate(end, end, end);
+    }
+  }
+
+  candidates.sort((a, b) => a.offset - b.offset);
+  return candidates;
+}
+
+export function snapSplitOffset(
+  source: string,
+  rawOffset: number,
+): SplitBoundary | null {
+  if (typeof rawOffset !== 'number' || !Number.isFinite(rawOffset)) {
+    return null;
+  }
+
+  const candidates = listSplitBoundaries(source);
+  if (candidates.length === 0) return null;
+
+  const clamped = Math.min(Math.max(rawOffset, 0), source.length);
+  let best: SplitBoundary = candidates[0];
+  let bestDist = Infinity;
+  let bestIsPunct = false;
+
+  for (const candidate of candidates) {
+    let dist = 0;
+    if (clamped < candidate.gapStart) {
+      dist = candidate.gapStart - clamped;
+    } else if (clamped > candidate.gapEnd) {
+      dist = clamped - candidate.gapEnd;
+    }
+    const leftTrimmed = source.slice(0, candidate.offset).trimEnd();
+    const isPunct = SENTENCE_END_PUNCT_RE.test(leftTrimmed);
+
+    if (
+      dist < bestDist ||
+      (dist === bestDist && isPunct && !bestIsPunct)
+    ) {
+      best = candidate;
+      bestDist = dist;
+      bestIsPunct = isPunct;
+    }
+  }
+
+  return best;
+}
+
+function normalizeTextForParity(paragraphs: ArticleSentence[][]): string[] {
+  return paragraphs.map((paragraph) =>
+    paragraph
+      .map((sentence) => sentence.text)
+      .join('')
+      .replace(/\s+/g, ''),
+  );
+}
+
+function validateRecordMap(
+  value: unknown,
+  label: string,
+  knownIds: Set<string>,
+): Record<string, string> {
+  if (value === undefined) return {};
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new SentenceEditError(`${label} must be a key-value object`);
+  }
+
+  const result: Record<string, string> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+      throw new SentenceEditError(`Invalid ${label} key`);
+    }
+    if (typeof entry !== 'string') {
+      throw new SentenceEditError(`${label} entries must be strings`);
+    }
+    if (!knownIds.has(key)) {
+      throw new SentenceEditError(`Unknown sentence ID in ${label}`);
+    }
+    if (entry.trim().length > 0) {
+      result[key] = entry;
+    }
+  }
+  return result;
+}
+
+export function restoreArticleSentences(
+  existing: Pick<Article, 'paragraphs'>,
+  snapshot: {
+    paragraphs: ArticleSentence[][];
+    translations: Record<string, string>;
+    backTranslations?: Record<string, string>;
+    activeId: string;
+  },
+): SentenceEditResult {
+  if (!Array.isArray(snapshot.paragraphs) || snapshot.paragraphs.length === 0) {
+    throw new SentenceEditError('Restore paragraphs must be a non-empty array');
+  }
+  if (snapshot.paragraphs.length !== existing.paragraphs.length) {
+    throw new SentenceEditError('Restore paragraph count does not match article');
+  }
+
+  const knownIds = new Set<string>();
+  const normalizedParagraphs: ArticleSentence[][] = snapshot.paragraphs.map(
+    (paragraph, pIdx) => {
+      if (!Array.isArray(paragraph) || paragraph.length === 0) {
+        throw new SentenceEditError('Restore paragraphs must not be empty');
+      }
+      return paragraph.map((sentence, sIdx) => {
+        if (
+          typeof sentence !== 'object' ||
+          sentence === null ||
+          typeof sentence.id !== 'string' ||
+          typeof sentence.text !== 'string'
+        ) {
+          throw new SentenceEditError('Invalid sentence entry in restore snapshot');
+        }
+        const expectedId = `p${pIdx}-s${sIdx}`;
+        const match = SENTENCE_ID_RE.exec(sentence.id);
+        if (!match || sentence.id !== expectedId) {
+          throw new SentenceEditError('Restore sentence IDs must be sequential');
+        }
+        const trimmed = sentence.text.trim();
+        if (!trimmed) {
+          throw new SentenceEditError('Restore sentence text must not be empty');
+        }
+        knownIds.add(expectedId);
+        return { id: expectedId, text: trimmed };
+      });
+    },
+  );
+
+  const existingParity = normalizeTextForParity(existing.paragraphs);
+  const nextParity = normalizeTextForParity(normalizedParagraphs);
+  for (let i = 0; i < existingParity.length; i++) {
+    if (existingParity[i] !== nextParity[i]) {
+      throw new SentenceEditError('Restore snapshot text does not match article');
+    }
+  }
+
+  const translations = validateRecordMap(
+    snapshot.translations,
+    'translations',
+    knownIds,
+  );
+  const backTranslations = validateRecordMap(
+    snapshot.backTranslations,
+    'backTranslations',
+    knownIds,
+  );
+
+  if (typeof snapshot.activeId !== 'string' || !knownIds.has(snapshot.activeId)) {
+    throw new SentenceEditError('Restore activeId must exist in article');
+  }
+
+  return {
+    paragraphs: normalizedParagraphs,
+    translations,
+    backTranslations,
+    activeId: snapshot.activeId,
+  };
+}
 
 export function findSentenceLocation(
   paragraphs: ArticleSentence[][],

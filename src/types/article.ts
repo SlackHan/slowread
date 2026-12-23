@@ -72,7 +72,18 @@ export interface SplitSentenceRequest {
   offset: number;
 }
 
-export type SentenceEditRequest = MergeSentencesRequest | SplitSentenceRequest;
+export interface RestoreSentencesRequest {
+  action: 'restore';
+  paragraphs: ArticleSentence[][];
+  translations: Record<string, string>;
+  backTranslations?: Record<string, string>;
+  activeId: string;
+}
+
+export type SentenceEditRequest =
+  | MergeSentencesRequest
+  | SplitSentenceRequest
+  | RestoreSentencesRequest;
 
 export interface SentenceEditResponse {
   article: Article;

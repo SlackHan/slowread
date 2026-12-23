@@ -1,10 +1,20 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = resolve(__dirname, '..');
+const BUILD_INPUTS = [
+  'src',
+  'public',
+  'index.html',
+  'package.json',
+  'package-lock.json',
+  'tsconfig.json',
+  'tsconfig.node.json',
+  'vite.config.ts',
+];
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.SLOW_READING_PORT ?? '4173');
 const APP_URL = `http://${HOST}:${PORT}/`;
@@ -32,9 +42,46 @@ async function waitForServer(timeoutMs = 12000) {
   return false;
 }
 
+function hasNewerFile(targetPath, sinceMs) {
+  let info;
+  try {
+    info = statSync(targetPath);
+  } catch {
+    return false;
+  }
+
+  if (!info.isDirectory()) {
+    return info.mtimeMs > sinceMs;
+  }
+
+  let entries;
+  try {
+    entries = readdirSync(targetPath, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+
+  return entries.some((entry) =>
+    hasNewerFile(join(targetPath, entry.name), sinceMs),
+  );
+}
+
+function isDistStale(distIndex) {
+  let distMtime;
+  try {
+    distMtime = statSync(distIndex).mtimeMs;
+  } catch {
+    return true;
+  }
+
+  return BUILD_INPUTS.some((entry) =>
+    hasNewerFile(join(PROJECT_ROOT, entry), distMtime),
+  );
+}
+
 function ensureBuilt() {
   const distIndex = join(PROJECT_ROOT, 'dist', 'index.html');
-  if (existsSync(distIndex)) return;
+  if (!isDistStale(distIndex)) return;
 
   const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
   const result = spawnSync(npmCmd, ['run', 'build'], {
