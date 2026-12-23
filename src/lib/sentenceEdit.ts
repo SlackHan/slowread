@@ -19,6 +19,7 @@ export interface SentenceLocation {
 export interface SentenceEditResult {
   paragraphs: ArticleSentence[][];
   translations: Record<string, string>;
+  backTranslations: Record<string, string>;
   activeId: string;
 }
 
@@ -72,6 +73,13 @@ export function joinTranslations(
   return `${a}${b}`;
 }
 
+export function joinBackTranslations(
+  left: string | undefined,
+  right: string | undefined,
+): string {
+  return joinSentenceTexts(left ?? '', right ?? '');
+}
+
 function hasLexicalContent(text: string): boolean {
   return LEXICAL_CONTENT_RE.test(text);
 }
@@ -82,18 +90,30 @@ function cloneParagraphs(paragraphs: ArticleSentence[][]): ArticleSentence[][] {
   );
 }
 
+function copyTrimmedRecord(
+  source: Record<string, string> | undefined,
+  sentenceId: string,
+  nextId: string,
+  target: Record<string, string>,
+): void {
+  const value = source?.[sentenceId];
+  if (typeof value === 'string' && value.trim().length > 0) {
+    target[nextId] = value;
+  }
+}
+
 function reindexParagraph(
   paragraph: ArticleSentence[],
   pIdx: number,
   translations: Record<string, string>,
   nextTranslations: Record<string, string>,
+  backTranslations: Record<string, string>,
+  nextBackTranslations: Record<string, string>,
 ): ArticleSentence[] {
   return paragraph.map((sentence, sIdx) => {
     const nextId = `p${pIdx}-s${sIdx}`;
-    const value = translations[sentence.id];
-    if (typeof value === 'string' && value.trim().length > 0) {
-      nextTranslations[nextId] = value;
-    }
+    copyTrimmedRecord(translations, sentence.id, nextId, nextTranslations);
+    copyTrimmedRecord(backTranslations, sentence.id, nextId, nextBackTranslations);
     return { id: nextId, text: sentence.text };
   });
 }
@@ -101,24 +121,44 @@ function reindexParagraph(
 function rebuildArticleSentences(
   paragraphs: ArticleSentence[][],
   translations: Record<string, string>,
+  backTranslations: Record<string, string>,
   affectedPIdx: number,
   nextParagraph: ArticleSentence[],
-): { paragraphs: ArticleSentence[][]; translations: Record<string, string> } {
+): {
+  paragraphs: ArticleSentence[][];
+  translations: Record<string, string>;
+  backTranslations: Record<string, string>;
+} {
   const nextTranslations: Record<string, string> = {};
+  const nextBackTranslations: Record<string, string> = {};
   const nextParagraphs = paragraphs.map((paragraph, pIdx) => {
     if (pIdx !== affectedPIdx) {
       for (const sentence of paragraph) {
-        const value = translations[sentence.id];
-        if (typeof value === 'string' && value.trim().length > 0) {
-          nextTranslations[sentence.id] = value;
-        }
+        copyTrimmedRecord(translations, sentence.id, sentence.id, nextTranslations);
+        copyTrimmedRecord(
+          backTranslations,
+          sentence.id,
+          sentence.id,
+          nextBackTranslations,
+        );
       }
       return paragraph.map((sentence) => ({ id: sentence.id, text: sentence.text }));
     }
-    return reindexParagraph(nextParagraph, pIdx, translations, nextTranslations);
+    return reindexParagraph(
+      nextParagraph,
+      pIdx,
+      translations,
+      nextTranslations,
+      backTranslations,
+      nextBackTranslations,
+    );
   });
 
-  return { paragraphs: nextParagraphs, translations: nextTranslations };
+  return {
+    paragraphs: nextParagraphs,
+    translations: nextTranslations,
+    backTranslations: nextBackTranslations,
+  };
 }
 
 function resolveMergePair(
@@ -155,7 +195,7 @@ function resolveMergePair(
 }
 
 export function mergeAdjacentSentences(
-  article: Pick<Article, 'paragraphs' | 'translations'>,
+  article: Pick<Article, 'paragraphs' | 'translations' | 'backTranslations'>,
   sentenceId: string,
   withSentenceId?: string,
 ): SentenceEditResult {
@@ -198,9 +238,23 @@ export function mergeAdjacentSentences(
     delete remappedTranslations[left.id];
   }
 
+  const sourceBackTranslations = article.backTranslations ?? {};
+  const mergedBackTranslation = joinBackTranslations(
+    sourceBackTranslations[left.id],
+    sourceBackTranslations[right.id],
+  );
+  const remappedBackTranslations = { ...sourceBackTranslations };
+  delete remappedBackTranslations[right.id];
+  if (mergedBackTranslation) {
+    remappedBackTranslations[left.id] = mergedBackTranslation;
+  } else {
+    delete remappedBackTranslations[left.id];
+  }
+
   const rebuilt = rebuildArticleSentences(
     working,
     remappedTranslations,
+    remappedBackTranslations,
     location.pIdx,
     nextParagraph,
   );
@@ -208,12 +262,13 @@ export function mergeAdjacentSentences(
   return {
     paragraphs: rebuilt.paragraphs,
     translations: rebuilt.translations,
+    backTranslations: rebuilt.backTranslations,
     activeId: `p${location.pIdx}-s${leftIdx}`,
   };
 }
 
 export function splitSentenceAtOffset(
-  article: Pick<Article, 'paragraphs' | 'translations'>,
+  article: Pick<Article, 'paragraphs' | 'translations' | 'backTranslations'>,
   sentenceId: string,
   offset: number,
 ): SentenceEditResult {
@@ -258,9 +313,18 @@ export function splitSentenceAtOffset(
   }
   delete remappedTranslations[`${location.sentence.id}__split`];
 
+  const sourceBackTranslations = article.backTranslations ?? {};
+  const originalBackTranslation = sourceBackTranslations[location.sentence.id];
+  const remappedBackTranslations = { ...sourceBackTranslations };
+  if (typeof originalBackTranslation === 'string' && originalBackTranslation.trim()) {
+    remappedBackTranslations[location.sentence.id] = originalBackTranslation;
+  }
+  delete remappedBackTranslations[`${location.sentence.id}__split`];
+
   const rebuilt = rebuildArticleSentences(
     working,
     remappedTranslations,
+    remappedBackTranslations,
     location.pIdx,
     nextParagraph,
   );
@@ -268,6 +332,7 @@ export function splitSentenceAtOffset(
   return {
     paragraphs: rebuilt.paragraphs,
     translations: rebuilt.translations,
+    backTranslations: rebuilt.backTranslations,
     activeId: `p${location.pIdx}-s${location.sIdx}`,
   };
 }

@@ -22,10 +22,15 @@ export type VisibilityMode = 'bilingual' | 'auto-hide';
 interface TopBarProps {
   translatedCount: number;
   sentenceCount: number;
+  reviewMode: boolean;
+  canReview: boolean;
+  reviewedCount: number;
+  reviewableCount: number;
   layout: LayoutMode;
   visibility: VisibilityMode;
   onLayoutChange: (layout: LayoutMode) => void;
   onVisibilityChange: (visibility: VisibilityMode) => void;
+  onToggleReview: () => void;
   onOpenLibrary: () => void;
 }
 
@@ -196,10 +201,15 @@ function MiniProgressRing({
 export function TopBar({
   translatedCount,
   sentenceCount,
+  reviewMode,
+  canReview,
+  reviewedCount,
+  reviewableCount,
   layout,
   visibility,
   onLayoutChange,
   onVisibilityChange,
+  onToggleReview,
   onOpenLibrary,
 }: TopBarProps) {
   const [theme, setTheme] = useState<ThemeId>(readStoredTheme);
@@ -209,11 +219,13 @@ export function TopBar({
   const prevProgressRef = useRef<{ translated: number; total: number } | null>(null);
   const themePopoverId = useId();
 
+  const progressCompleted = reviewMode ? reviewedCount : translatedCount;
+  const progressTotal = reviewMode ? reviewableCount : sentenceCount;
   const progressPct =
-    sentenceCount > 0 ? Math.round((translatedCount / sentenceCount) * 100) : 0;
+    progressTotal > 0 ? Math.round((progressCompleted / progressTotal) * 100) : 0;
   const progressScale =
-    sentenceCount > 0 ? Math.min(1, Math.max(0, translatedCount / sentenceCount)) : 0;
-  const isComplete = sentenceCount > 0 && translatedCount >= sentenceCount;
+    progressTotal > 0 ? Math.min(1, Math.max(0, progressCompleted / progressTotal)) : 0;
+  const isComplete = progressTotal > 0 && progressCompleted >= progressTotal;
   const isMac = getIsMac();
   const libraryShortcutHint = isMac ? '⌘K' : 'Ctrl+K';
   const activePreviewTheme = getThemeDefinition(previewThemeId ?? theme);
@@ -234,19 +246,19 @@ export function TopBar({
 
   useEffect(() => {
     const prev = prevProgressRef.current;
-    prevProgressRef.current = { translated: translatedCount, total: sentenceCount };
+    prevProgressRef.current = { translated: progressCompleted, total: progressTotal };
     if (
       !prev ||
-      prev.total !== sentenceCount ||
-      prev.translated === translatedCount ||
-      translatedCount <= 0
+      prev.total !== progressTotal ||
+      prev.translated === progressCompleted ||
+      progressCompleted <= 0
     ) {
       return;
     }
     setIsTicking(true);
     const timer = window.setTimeout(() => setIsTicking(false), 340);
     return () => window.clearTimeout(timer);
-  }, [translatedCount, sentenceCount]);
+  }, [progressCompleted, progressTotal]);
 
   useEffect(() => {
     const handleStorage = (e: StorageEvent) => {
@@ -365,11 +377,15 @@ export function TopBar({
             <span
               className={`brand-progress${isComplete ? ' is-complete' : ''}${isTicking ? ' is-ticking' : ''}`}
               role="status"
-              aria-label={`翻译进度 ${progressPct}%`}
+              aria-label={
+                reviewMode
+                  ? `回译进度 ${progressPct}%`
+                  : `翻译进度 ${progressPct}%`
+              }
             >
-              <MiniProgressRing completed={translatedCount} total={sentenceCount} />
+              <MiniProgressRing completed={progressCompleted} total={progressTotal} />
               <span className="brand-count">
-                {translatedCount} / {sentenceCount}
+                {progressCompleted} / {progressTotal}
               </span>
             </span>
           </div>
@@ -388,6 +404,20 @@ export function TopBar({
               value={visibility}
               onChange={onVisibilityChange}
             />
+
+            {canReview || reviewMode ? (
+              <button
+                type="button"
+                className={`review-toggle${reviewMode ? ' is-active' : ''}`}
+                aria-pressed={reviewMode}
+                disabled={!canReview && !reviewMode}
+                title={reviewMode ? '退出回译' : '进入回译'}
+                aria-label={reviewMode ? '退出回译复习' : '进入回译复习'}
+                onClick={onToggleReview}
+              >
+                回译
+              </button>
+            ) : null}
 
             <div className="icon-pills-group">
               <button

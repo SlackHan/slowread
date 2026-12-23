@@ -134,6 +134,29 @@ export function createApiHandler(
         return true;
       }
 
+      // PATCH /api/articles/:id/back-translations
+      const backPatchMatch = pathname.match(
+        /^\/api\/articles\/([^/]+)\/back-translations$/,
+      );
+      if (backPatchMatch) {
+        if (method !== 'PATCH') {
+          sendJson(res, 405, { error: 'Method not allowed' });
+          return true;
+        }
+        const id = decodeURIComponent(backPatchMatch[1]);
+        const body = asJsonObject(await readJsonBody(req));
+        const result = await storage.patchBackTranslations(
+          id,
+          body.backTranslations as Record<string, string>,
+        );
+        if (!result) {
+          sendJson(res, 404, { error: 'Article not found' });
+          return true;
+        }
+        sendJson(res, 200, result);
+        return true;
+      }
+
       // PATCH /api/articles/:id/translations
       const patchMatch = pathname.match(/^\/api\/articles\/([^/]+)\/translations$/);
       if (patchMatch) {

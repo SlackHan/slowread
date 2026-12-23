@@ -310,6 +310,97 @@ describe('API Handler', () => {
     expect(methodRes.status).toBe(405);
   });
 
+  it('persists back-translations over REST without touching Chinese translations', async () => {
+    const createRes = await fetch(`${baseUrl}/api/articles`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Review API',
+        content: 'Alpha sentence. Beta sentence.',
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { article: { id: string } };
+    const articleId = created.article.id;
+
+    const translateRes = await fetch(`${baseUrl}/api/articles/${articleId}/translations`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        translations: { 'p0-s0': '阿尔法。', 'p0-s1': '贝塔。' },
+      }),
+    });
+    expect(translateRes.status).toBe(200);
+
+    const patchRes = await fetch(`${baseUrl}/api/articles/${articleId}/back-translations`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        backTranslations: { 'p0-s0': 'Alpha sentence.', 'p0-s1': 'Beta sentence.' },
+      }),
+    });
+    expect(patchRes.status).toBe(200);
+    const patchJson = (await patchRes.json()) as {
+      updatedAt: string;
+      reviewedCount: number;
+    };
+    expect(patchJson.reviewedCount).toBe(2);
+
+    const clearRes = await fetch(`${baseUrl}/api/articles/${articleId}/back-translations`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ backTranslations: { 'p0-s1': '  ' } }),
+    });
+    expect(clearRes.status).toBe(200);
+    expect(((await clearRes.json()) as { reviewedCount: number }).reviewedCount).toBe(1);
+
+    const reloadRes = await fetch(`${baseUrl}/api/articles/${articleId}`);
+    const reloadJson = (await reloadRes.json()) as {
+      article: {
+        translations: Record<string, string>;
+        backTranslations?: Record<string, string>;
+      };
+    };
+    expect(reloadJson.article.translations).toEqual({
+      'p0-s0': '阿尔法。',
+      'p0-s1': '贝塔。',
+    });
+    expect(reloadJson.article.backTranslations).toEqual({ 'p0-s0': 'Alpha sentence.' });
+
+    const unknownRes = await fetch(`${baseUrl}/api/articles/${articleId}/back-translations`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ backTranslations: { 'p9-s0': 'Nope.' } }),
+    });
+    expect(unknownRes.status).toBe(400);
+
+    const badValueRes = await fetch(`${baseUrl}/api/articles/${articleId}/back-translations`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ backTranslations: { 'p0-s0': 9 } }),
+    });
+    expect(badValueRes.status).toBe(400);
+
+    const arrayRes = await fetch(`${baseUrl}/api/articles/${articleId}/back-translations`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: '[]',
+    });
+    expect(arrayRes.status).toBe(400);
+
+    const missingRes = await fetch(`${baseUrl}/api/articles/does-not-exist/back-translations`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ backTranslations: { 'p0-s0': 'Hello.' } }),
+    });
+    expect(missingRes.status).toBe(404);
+
+    const methodRes = await fetch(`${baseUrl}/api/articles/${articleId}/back-translations`, {
+      method: 'POST',
+    });
+    expect(methodRes.status).toBe(405);
+  });
+
   it('serves GET /api/dict validation and missing-dictionary errors cleanly', async () => {
     // Missing query parameter -> 400
     const emptyRes = await fetch(`${baseUrl}/api/dict`);

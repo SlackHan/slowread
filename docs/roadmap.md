@@ -24,6 +24,10 @@
   - Native `<dialog>` library & import sheet with `ProgressRing` indicators, supporting `.txt` / `.md` / `.markdown` upload (5 MB guard), window-wide drag-and-drop, and direct text paste.
 - **Sentence Merge / Split Micro-Control**
   - Same-paragraph adjacent merge and interior split, with translation remapping, atomic persistence via `POST /api/articles/:id/sentences`, and quiet active-sentence controls (`合并` / `拆分`, `Alt/Option+M`, `Alt/Option+S`).
+- **Reverse Translation / Review Mode (回译)**
+  - Quiet TopBar `回译` toggle appears once an article has at least one Chinese translation. Review Mode hides English originals, shows Chinese prompts, and lets the user type English back-translations into the same Paper Lift zero-chrome slot.
+  - Untranslated sentences stay dimmed and are skipped in `Tab` / `Enter` navigation. `对照原文` / `Alt/Option+R` reveals the original English for comparison; dictionary lookup still works on revealed English.
+  - Back-translations persist atomically via `PATCH /api/articles/:id/back-translations` without touching `translations`. Merge/split remaps `backTranslations` alongside sentence IDs.
 
 ---
 
@@ -38,5 +42,5 @@ Pick any item below in a new conversation when ready to iterate:
 - [x] **Lightweight In-Page Word Lookup**: Double-click or highlight an English word for a whisper-quiet dictionary popover without breaking translation flow.
 - [ ] **Optional AI Translation Coach (Zero-Spoiler)**: Hidden by default; click after translating a sentence or paragraph to get error checks (omissions, idioms, nuance) and a reference rendering using user's own API key.
 - [x] **Sentence Merge / Split Micro-Control**: Quiet keyboard/menu option to merge two adjacent short sentences or split an edge-case sentence.
-- [ ] **Reverse Translation / Review Mode (回译)**: Hide English originals for completed articles and practice translating back from your Chinese notes into English.
+- [x] **Reverse Translation / Review Mode (回译)**: Hide English originals for completed articles and practice translating back from your Chinese notes into English.
 - [ ] **Desktop Packaging (Tauri)**: Wrap the existing web app + local file storage into a native lightweight Windows `.exe`.
