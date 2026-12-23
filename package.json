@@ -10,7 +10,7 @@
     "app": "node scripts/launch.mjs",
     "setup:dict": "node scripts/setup-dict.mjs",
     "lint": "eslint . --max-warnings 0",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "typecheck": "tsc -b",
     "test": "vitest run"
   },
   "dependencies": {
