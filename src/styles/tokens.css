@@ -23,6 +23,9 @@
   --pill-active-light: #FFFEFB;
   --pill-active-dark: #302D28;
 
+  --surface-recessed-light: #F1EFE8;
+  --surface-recessed-dark: #191714;
+
   --dock-light: rgba(247, 245, 240, 0.88);
   --dock-dark: rgba(29, 27, 24, 0.88);
 
@@ -63,6 +66,8 @@
 
   --ring-track-light: rgba(29, 27, 23, 0.16);
   --ring-track-dark: rgba(201, 194, 181, 0.22);
+  --rail-track-light: rgba(29, 27, 23, 0.055);
+  --rail-track-dark: rgba(232, 224, 210, 0.065);
   --dashed-rule-light: rgba(29, 27, 23, 0.15);
   --dashed-rule-dark: rgba(232, 224, 210, 0.17);
 
@@ -90,6 +95,13 @@
     0 1px 2px rgba(10, 9, 7, 0.34),
     0 3px 8px -2px rgba(10, 9, 7, 0.32);
 
+  --input-inset-shadow-light:
+    inset 0 1px 2px rgba(29, 27, 23, 0.055),
+    inset 0 0 0 1px rgba(29, 27, 23, 0.03);
+  --input-inset-shadow-dark:
+    inset 0 1px 2px rgba(10, 9, 7, 0.32),
+    inset 0 0 0 1px rgba(255, 248, 236, 0.03);
+
   --focus-ring-light: rgba(61, 92, 75, 0.28);
   --focus-ring-dark: rgba(132, 169, 148, 0.32);
 
@@ -105,6 +117,15 @@
   --drop-veil-dark: rgba(29, 27, 24, 0.88);
 
   /* 3-Layer Physical Elevation (Light, Suspended, Evenly Balanced) */
+  --elevation-hover-light:
+    inset 0 1px 0 rgba(255, 254, 250, 0.72),
+    0 0 0 1px rgba(29, 27, 23, 0.042),
+    0 3px 10px -4px rgba(29, 27, 23, 0.045);
+  --elevation-hover-dark:
+    inset 0 1px 0 rgba(255, 250, 240, 0.035),
+    0 0 0 1px rgba(255, 248, 236, 0.05),
+    0 4px 12px -6px rgba(10, 9, 7, 0.28);
+
   --elevation-lift-light:
     inset 0 1px 0 rgba(255, 254, 250, 0.94),
     0 0 0 1px rgba(29, 27, 23, 0.042),
@@ -116,6 +137,17 @@
     0 2px 8px -2px rgba(10, 9, 7, 0.34),
     0 14px 32px -12px rgba(10, 9, 7, 0.46);
 
+  --elevation-dialog-light:
+    inset 0 1px 0 rgba(255, 254, 250, 0.96),
+    0 0 0 1px rgba(29, 27, 23, 0.055),
+    0 8px 20px -6px rgba(29, 27, 23, 0.08),
+    0 28px 64px -18px rgba(29, 27, 23, 0.16);
+  --elevation-dialog-dark:
+    inset 0 1px 0 rgba(255, 250, 240, 0.075),
+    0 0 0 1px rgba(255, 248, 236, 0.08),
+    0 10px 24px -6px rgba(8, 7, 5, 0.48),
+    0 32px 72px -18px rgba(6, 5, 4, 0.68);
+
   /* Resolved Fallbacks */
   --bg: var(--bg-light);
   --card-lift: var(--card-lift-light);
@@ -123,6 +155,7 @@
   --card-hover-ring: var(--card-hover-ring-light);
   --pill-trough: var(--pill-trough-light);
   --pill-active: var(--pill-active-light);
+  --surface-recessed: var(--surface-recessed-light);
   --dock: var(--dock-light);
   --ink: var(--ink-light);
   --ink-muted: var(--ink-muted-light);
@@ -138,16 +171,20 @@
   --note-rule: var(--note-rule-light);
   --rule-accent: var(--rule-accent-light);
   --ring-track: var(--ring-track-light);
+  --rail-track: var(--rail-track-light);
   --dashed-rule: var(--dashed-rule-light);
   --canvas-glow: var(--canvas-glow-light);
   --grain-opacity: var(--grain-opacity-light);
   --pill-shadow: var(--pill-shadow-light);
+  --input-inset-shadow: var(--input-inset-shadow-light);
   --focus-ring: var(--focus-ring-light);
   --scrollbar-thumb: var(--scrollbar-thumb-light);
   --scrollbar-thumb-hover: var(--scrollbar-thumb-hover-light);
   --backdrop: var(--backdrop-light);
   --drop-veil: var(--drop-veil-light);
+  --elevation-hover: var(--elevation-hover-light);
   --elevation-lift: var(--elevation-lift-light);
+  --elevation-dialog: var(--elevation-dialog-light);
 
   /* Typography */
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", sans-serif;
@@ -161,12 +198,14 @@
   /* Asymmetric Apple Motion Curves & Physics Spring Fallbacks */
   --ease-open: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-close: cubic-bezier(0.32, 0.04, 0.24, 1);
+  --ease-snap: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-spring: cubic-bezier(0.22, 1.08, 0.36, 1);
   --ease-spring-soft: cubic-bezier(0.22, 1, 0.36, 1);
   --dur-open: 300ms;
   --dur-close: 220ms;
   --dur-thumb: 360ms;
   --dur-micro: 160ms;
+  --dur-detent: 90ms;
 }
 
 @supports (animation-timing-function: linear(0, 1)) {
@@ -192,6 +231,7 @@
     --card-hover-ring: var(--card-hover-ring-dark);
     --pill-trough: var(--pill-trough-dark);
     --pill-active: var(--pill-active-dark);
+    --surface-recessed: var(--surface-recessed-dark);
     --dock: var(--dock-dark);
     --ink: var(--ink-dark);
     --ink-muted: var(--ink-muted-dark);
@@ -207,16 +247,20 @@
     --note-rule: var(--note-rule-dark);
     --rule-accent: var(--rule-accent-dark);
     --ring-track: var(--ring-track-dark);
+    --rail-track: var(--rail-track-dark);
     --dashed-rule: var(--dashed-rule-dark);
     --canvas-glow: var(--canvas-glow-dark);
     --grain-opacity: var(--grain-opacity-dark);
     --pill-shadow: var(--pill-shadow-dark);
+    --input-inset-shadow: var(--input-inset-shadow-dark);
     --focus-ring: var(--focus-ring-dark);
     --scrollbar-thumb: var(--scrollbar-thumb-dark);
     --scrollbar-thumb-hover: var(--scrollbar-thumb-hover-dark);
     --backdrop: var(--backdrop-dark);
     --drop-veil: var(--drop-veil-dark);
+    --elevation-hover: var(--elevation-hover-dark);
     --elevation-lift: var(--elevation-lift-dark);
+    --elevation-dialog: var(--elevation-dialog-dark);
   }
 }
 
@@ -225,14 +269,20 @@
   --canvas-glow: var(--canvas-glow-dark);
   --grain-opacity: var(--grain-opacity-dark);
   --pill-shadow: var(--pill-shadow-dark);
+  --input-inset-shadow: var(--input-inset-shadow-dark);
+  --elevation-hover: var(--elevation-hover-dark);
   --elevation-lift: var(--elevation-lift-dark);
+  --elevation-dialog: var(--elevation-dialog-dark);
 }
 :root:has(> head > meta[name="color-scheme"][content="light"]) {
   color-scheme: light;
   --canvas-glow: var(--canvas-glow-light);
   --grain-opacity: var(--grain-opacity-light);
   --pill-shadow: var(--pill-shadow-light);
+  --input-inset-shadow: var(--input-inset-shadow-light);
+  --elevation-hover: var(--elevation-hover-light);
   --elevation-lift: var(--elevation-lift-light);
+  --elevation-dialog: var(--elevation-dialog-light);
 }
 
 @supports (color: light-dark(white, black)) {
@@ -243,6 +293,7 @@
     --card-hover-ring: light-dark(var(--card-hover-ring-light), var(--card-hover-ring-dark));
     --pill-trough: light-dark(var(--pill-trough-light), var(--pill-trough-dark));
     --pill-active: light-dark(var(--pill-active-light), var(--pill-active-dark));
+    --surface-recessed: light-dark(var(--surface-recessed-light), var(--surface-recessed-dark));
     --dock: light-dark(var(--dock-light), var(--dock-dark));
     --ink: light-dark(var(--ink-light), var(--ink-dark));
     --ink-muted: light-dark(var(--ink-muted-light), var(--ink-muted-dark));
@@ -258,6 +309,7 @@
     --note-rule: light-dark(var(--note-rule-light), var(--note-rule-dark));
     --rule-accent: light-dark(var(--rule-accent-light), var(--rule-accent-dark));
     --ring-track: light-dark(var(--ring-track-light), var(--ring-track-dark));
+    --rail-track: light-dark(var(--rail-track-light), var(--rail-track-dark));
     --dashed-rule: light-dark(var(--dashed-rule-light), var(--dashed-rule-dark));
     --focus-ring: light-dark(var(--focus-ring-light), var(--focus-ring-dark));
     --scrollbar-thumb: light-dark(var(--scrollbar-thumb-light), var(--scrollbar-thumb-dark));
@@ -274,7 +326,10 @@
     --canvas-glow: none;
     --grain-opacity: 0;
     --pill-shadow: none;
+    --input-inset-shadow: none;
+    --elevation-hover: none;
     --elevation-lift: none;
+    --elevation-dialog: none;
   }
 }
 
@@ -300,6 +355,9 @@
   --pill-trough-dark: #222224;
   --pill-active-light: #F7F7FA;
   --pill-active-dark: #434347;
+
+  --surface-recessed-light: #E3E3E8;
+  --surface-recessed-dark: #242426;
 
   --dock-light: rgba(235, 235, 239, 0.88);
   --dock-dark: rgba(43, 43, 45, 0.88);
@@ -338,6 +396,8 @@
 
   --ring-track-light: rgba(35, 35, 38, 0.16);
   --ring-track-dark: rgba(210, 210, 214, 0.22);
+  --rail-track-light: rgba(35, 35, 38, 0.06);
+  --rail-track-dark: rgba(255, 255, 255, 0.07);
   --dashed-rule-light: rgba(35, 35, 38, 0.16);
   --dashed-rule-dark: rgba(210, 210, 214, 0.18);
 
@@ -361,6 +421,13 @@
     0 1px 2px rgba(0, 0, 0, 0.32),
     0 3px 8px -2px rgba(0, 0, 0, 0.30);
 
+  --input-inset-shadow-light:
+    inset 0 1px 2px rgba(35, 35, 38, 0.06),
+    inset 0 0 0 1px rgba(35, 35, 38, 0.03);
+  --input-inset-shadow-dark:
+    inset 0 1px 2px rgba(0, 0, 0, 0.28),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.035);
+
   --focus-ring-light: rgba(61, 98, 134, 0.28);
   --focus-ring-dark: rgba(136, 174, 208, 0.34);
 
@@ -374,6 +441,15 @@
   --drop-veil-light: rgba(235, 235, 239, 0.88);
   --drop-veil-dark: rgba(43, 43, 45, 0.88);
 
+  --elevation-hover-light:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    0 0 0 1px rgba(35, 35, 38, 0.055),
+    0 3px 10px -4px rgba(35, 35, 38, 0.055);
+  --elevation-hover-dark:
+    inset 0 1px 0 rgba(255, 255, 255, 0.045),
+    0 0 0 1px rgba(255, 255, 255, 0.055),
+    0 4px 12px -6px rgba(0, 0, 0, 0.26);
+
   --elevation-lift-light:
     inset 0 1px 0 rgba(255, 255, 255, 0.94),
     0 0 0 1px rgba(35, 35, 38, 0.055),
@@ -384,6 +460,17 @@
     0 0 0 1px rgba(255, 255, 255, 0.07),
     0 2px 8px -2px rgba(0, 0, 0, 0.32),
     0 14px 32px -12px rgba(0, 0, 0, 0.44);
+
+  --elevation-dialog-light:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 0 0 1px rgba(35, 35, 38, 0.065),
+    0 8px 20px -6px rgba(35, 35, 38, 0.09),
+    0 28px 64px -18px rgba(35, 35, 38, 0.17);
+  --elevation-dialog-dark:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 0 0 1px rgba(255, 255, 255, 0.085),
+    0 10px 24px -6px rgba(0, 0, 0, 0.44),
+    0 32px 72px -18px rgba(0, 0, 0, 0.64);
 }
 
 /* Graphite — Apple Books Original (#FBFBFD) & macOS Dark Graphite (#1C1C1E) */
@@ -404,6 +491,9 @@
   --pill-trough-dark: #131315;
   --pill-active-light: #FFFFFF;
   --pill-active-dark: #38383C;
+
+  --surface-recessed-light: #F2F2F5;
+  --surface-recessed-dark: #151517;
 
   --dock-light: rgba(251, 251, 253, 0.88);
   --dock-dark: rgba(28, 28, 30, 0.88);
@@ -442,6 +532,8 @@
 
   --ring-track-light: rgba(29, 29, 31, 0.15);
   --ring-track-dark: rgba(216, 216, 222, 0.22);
+  --rail-track-light: rgba(29, 29, 31, 0.055);
+  --rail-track-dark: rgba(255, 255, 255, 0.07);
   --dashed-rule-light: rgba(29, 29, 31, 0.15);
   --dashed-rule-dark: rgba(216, 216, 222, 0.18);
 
@@ -465,6 +557,13 @@
     0 1px 2px rgba(0, 0, 0, 0.40),
     0 3px 8px -2px rgba(0, 0, 0, 0.38);
 
+  --input-inset-shadow-light:
+    inset 0 1px 2px rgba(29, 29, 31, 0.05),
+    inset 0 0 0 1px rgba(29, 29, 31, 0.03);
+  --input-inset-shadow-dark:
+    inset 0 1px 2px rgba(0, 0, 0, 0.36),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.035);
+
   --focus-ring-light: rgba(0, 102, 204, 0.26);
   --focus-ring-dark: rgba(100, 162, 240, 0.34);
 
@@ -478,6 +577,15 @@
   --drop-veil-light: rgba(251, 251, 253, 0.88);
   --drop-veil-dark: rgba(28, 28, 30, 0.88);
 
+  --elevation-hover-light:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 0 0 1px rgba(29, 29, 31, 0.05),
+    0 3px 10px -4px rgba(29, 29, 31, 0.05);
+  --elevation-hover-dark:
+    inset 0 1px 0 rgba(255, 255, 255, 0.045),
+    0 0 0 1px rgba(255, 255, 255, 0.06),
+    0 4px 12px -6px rgba(0, 0, 0, 0.34);
+
   --elevation-lift-light:
     inset 0 1px 0 rgba(255, 255, 255, 0.98),
     0 0 0 1px rgba(29, 29, 31, 0.05),
@@ -488,6 +596,17 @@
     0 0 0 1px rgba(255, 255, 255, 0.075),
     0 2px 8px -2px rgba(0, 0, 0, 0.44),
     0 14px 32px -12px rgba(0, 0, 0, 0.58);
+
+  --elevation-dialog-light:
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    0 0 0 1px rgba(29, 29, 31, 0.06),
+    0 8px 20px -6px rgba(29, 29, 31, 0.085),
+    0 28px 64px -18px rgba(29, 29, 31, 0.165);
+  --elevation-dialog-dark:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 0 0 1px rgba(255, 255, 255, 0.09),
+    0 10px 24px -6px rgba(0, 0, 0, 0.56),
+    0 32px 72px -18px rgba(0, 0, 0, 0.76);
 }
 
 /* Notes — Apple Notes Ivory (#F7F6F2) & Apple Notes Dark (#1E1E1E) */
@@ -508,6 +627,9 @@
   --pill-trough-dark: #151516;
   --pill-active-light: #FFFFFF;
   --pill-active-dark: #3A3A3D;
+
+  --surface-recessed-light: #F0EEE8;
+  --surface-recessed-dark: #171718;
 
   --dock-light: rgba(247, 246, 242, 0.88);
   --dock-dark: rgba(30, 30, 30, 0.88);
@@ -546,6 +668,8 @@
 
   --ring-track-light: rgba(29, 29, 31, 0.15);
   --ring-track-dark: rgba(212, 212, 214, 0.22);
+  --rail-track-light: rgba(29, 29, 31, 0.06);
+  --rail-track-dark: rgba(255, 255, 255, 0.07);
   --dashed-rule-light: rgba(29, 29, 31, 0.15);
   --dashed-rule-dark: rgba(212, 212, 214, 0.18);
 
@@ -569,6 +693,13 @@
     0 1px 2px rgba(0, 0, 0, 0.42),
     0 3px 8px -2px rgba(0, 0, 0, 0.38);
 
+  --input-inset-shadow-light:
+    inset 0 1px 2px rgba(29, 29, 31, 0.055),
+    inset 0 0 0 1px rgba(29, 29, 31, 0.03);
+  --input-inset-shadow-dark:
+    inset 0 1px 2px rgba(0, 0, 0, 0.36),
+    inset 0 0 0 1px rgba(255, 250, 235, 0.035);
+
   --focus-ring-light: rgba(154, 103, 10, 0.28);
   --focus-ring-dark: rgba(223, 173, 60, 0.34);
 
@@ -582,6 +713,15 @@
   --drop-veil-light: rgba(247, 246, 242, 0.88);
   --drop-veil-dark: rgba(30, 30, 30, 0.88);
 
+  --elevation-hover-light:
+    inset 0 1px 0 rgba(255, 255, 255, 0.80),
+    0 0 0 1px rgba(29, 29, 31, 0.05),
+    0 3px 10px -4px rgba(29, 29, 31, 0.05);
+  --elevation-hover-dark:
+    inset 0 1px 0 rgba(255, 250, 235, 0.045),
+    0 0 0 1px rgba(255, 255, 255, 0.058),
+    0 4px 12px -6px rgba(0, 0, 0, 0.34);
+
   --elevation-lift-light:
     inset 0 1px 0 rgba(255, 255, 255, 0.98),
     0 0 0 1px rgba(29, 29, 31, 0.05),
@@ -592,6 +732,17 @@
     0 0 0 1px rgba(255, 255, 255, 0.075),
     0 2px 8px -2px rgba(0, 0, 0, 0.44),
     0 14px 32px -12px rgba(0, 0, 0, 0.58);
+
+  --elevation-dialog-light:
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    0 0 0 1px rgba(29, 29, 31, 0.06),
+    0 8px 20px -6px rgba(29, 29, 31, 0.085),
+    0 28px 64px -18px rgba(29, 29, 31, 0.165);
+  --elevation-dialog-dark:
+    inset 0 1px 0 rgba(255, 250, 235, 0.085),
+    0 0 0 1px rgba(255, 255, 255, 0.09),
+    0 10px 24px -6px rgba(0, 0, 0, 0.56),
+    0 32px 72px -18px rgba(0, 0, 0, 0.76);
 }
 
 /* Starlight & Midnight — Apple Starlight (#EFECE6) & Apple Midnight (#1B1F27) */
@@ -612,6 +763,9 @@
   --pill-trough-dark: #13161C;
   --pill-active-light: #FAF8F4;
   --pill-active-dark: #323947;
+
+  --surface-recessed-light: #E7E3DC;
+  --surface-recessed-dark: #151920;
 
   --dock-light: rgba(239, 236, 230, 0.88);
   --dock-dark: rgba(27, 31, 39, 0.88);
@@ -650,6 +804,8 @@
 
   --ring-track-light: rgba(36, 34, 32, 0.16);
   --ring-track-dark: rgba(207, 213, 223, 0.22);
+  --rail-track-light: rgba(36, 34, 32, 0.06);
+  --rail-track-dark: rgba(207, 213, 223, 0.075);
   --dashed-rule-light: rgba(36, 34, 32, 0.16);
   --dashed-rule-dark: rgba(207, 213, 223, 0.18);
 
@@ -673,6 +829,13 @@
     0 1px 2px rgba(7, 9, 14, 0.44),
     0 3px 8px -2px rgba(7, 9, 14, 0.40);
 
+  --input-inset-shadow-light:
+    inset 0 1px 2px rgba(36, 34, 32, 0.06),
+    inset 0 0 0 1px rgba(36, 34, 32, 0.03);
+  --input-inset-shadow-dark:
+    inset 0 1px 2px rgba(7, 9, 14, 0.38),
+    inset 0 0 0 1px rgba(207, 213, 223, 0.035);
+
   --focus-ring-light: rgba(74, 93, 111, 0.28);
   --focus-ring-dark: rgba(127, 167, 214, 0.36);
 
@@ -686,6 +849,15 @@
   --drop-veil-light: rgba(239, 236, 230, 0.88);
   --drop-veil-dark: rgba(27, 31, 39, 0.88);
 
+  --elevation-hover-light:
+    inset 0 1px 0 rgba(255, 254, 250, 0.76),
+    0 0 0 1px rgba(36, 34, 32, 0.055),
+    0 3px 10px -4px rgba(36, 34, 32, 0.055);
+  --elevation-hover-dark:
+    inset 0 1px 0 rgba(215, 225, 245, 0.05),
+    0 0 0 1px rgba(207, 213, 223, 0.065),
+    0 4px 12px -6px rgba(7, 9, 14, 0.36);
+
   --elevation-lift-light:
     inset 0 1px 0 rgba(255, 254, 250, 0.94),
     0 0 0 1px rgba(36, 34, 32, 0.055),
@@ -696,4 +868,15 @@
     0 0 0 1px rgba(207, 213, 223, 0.08),
     0 2px 8px -2px rgba(7, 9, 14, 0.46),
     0 14px 32px -12px rgba(7, 9, 14, 0.60);
+
+  --elevation-dialog-light:
+    inset 0 1px 0 rgba(255, 254, 250, 0.96),
+    0 0 0 1px rgba(36, 34, 32, 0.065),
+    0 8px 20px -6px rgba(36, 34, 32, 0.095),
+    0 28px 64px -18px rgba(36, 34, 32, 0.18);
+  --elevation-dialog-dark:
+    inset 0 1px 0 rgba(215, 225, 245, 0.095),
+    0 0 0 1px rgba(207, 213, 223, 0.095),
+    0 10px 24px -6px rgba(6, 8, 13, 0.58),
+    0 32px 72px -18px rgba(4, 6, 10, 0.78);
 }

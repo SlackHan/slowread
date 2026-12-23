@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApiHandler } from './apiHandler.ts';
+import { LocalDictionary } from './dictionary.ts';
 import { ArticleStorage, SAMPLE_ARTICLE_ID } from './storage.ts';
 
 describe('API Handler', () => {
@@ -198,5 +199,40 @@ describe('API Handler', () => {
     const corruptRes = await fetch(`${baseUrl}/api/articles/broken-file`);
     expect(corruptRes.status).toBe(500);
     expect(await corruptRes.json()).toEqual({ error: 'Article data file is corrupt' });
+  });
+
+  it('serves GET /api/dict validation and missing-dictionary errors cleanly', async () => {
+    // Missing query parameter -> 400
+    const emptyRes = await fetch(`${baseUrl}/api/dict`);
+    expect(emptyRes.status).toBe(400);
+
+    // Unsupported method -> 405
+    const methodRes = await fetch(`${baseUrl}/api/dict?q=hello`, { method: 'POST' });
+    expect(methodRes.status).toBe(405);
+
+    // Isolated server pointing to missing DB -> 503
+    const missingDict = new LocalDictionary({ dbPath: join(tempDir, 'no-dict.db') });
+    const storage = new ArticleStorage({
+      articlesDir: join(tempDir, 'articles2'),
+      sampleFilePath: resolve(process.cwd(), 'server', 'seed', 'sample.txt'),
+    });
+    const handler = createApiHandler(storage, missingDict);
+    const dictServer = createServer((req, res) => {
+      void handler(req, res).then((handled) => {
+        if (!handled) {
+          res.statusCode = 404;
+          res.end();
+        }
+      });
+    });
+    await new Promise<void>((resolveListen) => dictServer.listen(0, '127.0.0.1', () => resolveListen()));
+    try {
+      const addr = dictServer.address() as AddressInfo;
+      const res503 = await fetch(`http://127.0.0.1:${addr.port}/api/dict?q=ephemeral`);
+      expect(res503.status).toBe(503);
+    } finally {
+      await new Promise<void>((resolveClose) => dictServer.close(() => resolveClose()));
+      missingDict.close();
+    }
   });
 });

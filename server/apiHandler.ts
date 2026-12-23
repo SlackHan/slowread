@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { DictionaryError, LocalDictionary, normalizeQuery } from './dictionary.ts';
 import { ArticleStorage, StorageError } from './storage.ts';
 
 const MAX_BODY_BYTES = 5 * 1024 * 1024; // 5 MiB
@@ -52,7 +53,10 @@ export type ApiRequestHandler = (
   res: ServerResponse,
 ) => Promise<boolean>;
 
-export function createApiHandler(storage: ArticleStorage): ApiRequestHandler {
+export function createApiHandler(
+  storage: ArticleStorage,
+  dictionary: LocalDictionary = new LocalDictionary(),
+): ApiRequestHandler {
   return async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
     const rawUrl = req.url ?? '/';
     let url: URL;
@@ -71,6 +75,23 @@ export function createApiHandler(storage: ArticleStorage): ApiRequestHandler {
     const method = (req.method ?? 'GET').toUpperCase();
 
     try {
+      // GET /api/dict?q=<word>
+      if (pathname === '/api/dict') {
+        if (method !== 'GET') {
+          sendJson(res, 405, { error: 'Method not allowed' });
+          return true;
+        }
+        const rawQuery = url.searchParams.get('q') ?? '';
+        const query = normalizeQuery(rawQuery);
+        if (!query) {
+          sendJson(res, 400, { error: 'Query parameter "q" is required' });
+          return true;
+        }
+        const entry = dictionary.lookup(query);
+        sendJson(res, 200, { query, entry });
+        return true;
+      }
+
       // GET /api/articles | POST /api/articles
       if (pathname === '/api/articles') {
         if (method === 'GET') {
@@ -142,6 +163,10 @@ export function createApiHandler(storage: ArticleStorage): ApiRequestHandler {
       return true;
     } catch (err) {
       if (err instanceof StorageError) {
+        sendJson(res, err.statusCode, { error: err.message });
+        return true;
+      }
+      if (err instanceof DictionaryError) {
         sendJson(res, err.statusCode, { error: err.message });
         return true;
       }

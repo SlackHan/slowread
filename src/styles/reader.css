@@ -1,0 +1,470 @@
+/* =========================================================
+   Reader Canvas & Paper Lift Craft (Editorial & Magazine)
+   ========================================================= */
+.article-body {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+
+.paragraph {
+  position: relative;
+}
+
+/* =========================================================
+   1. PAPER LIFT — Editorial Rhythm (Zero-Jump Unified Slot)
+   ========================================================= */
+.sentence-block {
+  position: relative;
+  /* Locked horizontal geometry: ZERO text reflow or left-edge shift on lift.
+     Keep transform: none and avoid will-change at rest/active so Chromium preserves
+     crisp native DirectWrite/ClearType subpixel rendering for thin Newsreader serifs. */
+  padding: 10px 22px 10px;
+  margin: 0 -22px;
+  border-radius: 20px;
+  background-color: transparent;
+  box-shadow: 0 0 0 1px transparent;
+  transform: none;
+  transition:
+    background-color var(--dur-close) var(--ease-close),
+    box-shadow var(--dur-close) var(--ease-close),
+    padding var(--dur-close) var(--ease-close),
+    margin var(--dur-close) var(--ease-close),
+    transform var(--dur-close) var(--ease-close),
+    opacity var(--dur-close) var(--ease-close);
+}
+
+/* Whisper-soft hover pre-lift float before click */
+.sentence-block:hover:not(.is-active) {
+  background-color: var(--card-hover);
+  box-shadow: var(--elevation-hover, 0 0 0 1px var(--card-hover-ring));
+}
+
+/* Micro tactile press detent when clicking an inactive sentence */
+.sentence-block:not(.is-active):has(.sentence-trigger:active) {
+  transform: scale(0.996);
+  transition-duration: var(--dur-detent, 90ms);
+  transition-timing-function: var(--ease-snap, ease-out);
+}
+
+/* Lifted Paper Card State (single unified ivory sheet; crisp transform: none avoids GPU text blur) */
+.sentence-block.is-active {
+  z-index: 2;
+  background-color: var(--card-lift);
+  box-shadow: var(--elevation-lift);
+  padding-top: 15px;
+  padding-bottom: 15px;
+  margin-top: 8px;
+  margin-bottom: 8px;
+  transform: none;
+  transition:
+    background-color var(--dur-open) var(--ease-open),
+    box-shadow var(--dur-open) var(--ease-open),
+    padding var(--dur-open) var(--ease-spring-soft, var(--ease-open)),
+    margin var(--dur-open) var(--ease-spring-soft, var(--ease-open)),
+    transform var(--dur-micro, 160ms) var(--ease-open),
+    opacity var(--dur-open) var(--ease-open);
+}
+
+/* Shallow depth-of-field spotlight dimming across surrounding prose */
+.article-body.has-active .sentence-block:not(.is-active) {
+  opacity: 0.34;
+}
+
+.article-body.has-active .sentence-block:not(.is-active):hover {
+  opacity: 0.78;
+}
+
+.sentence-trigger {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  text-align: left;
+  font-family: var(--font-serif);
+  font-optical-sizing: auto;
+  font-feature-settings: "kern" 1, "liga" 1;
+  hanging-punctuation: first last;
+  text-wrap: pretty;
+  font-size: var(--text-en);
+  line-height: 1.72;
+  color: var(--ink);
+  cursor: pointer;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.sentence-trigger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+
+.sentence-text {
+  text-wrap: pretty;
+  hanging-punctuation: first last;
+  transition: text-decoration-color var(--dur-micro, 160ms) var(--ease-open);
+}
+
+/* Whisper-quiet underline cue when translations are hidden */
+:root[data-visibility="auto-hide"] .sentence-block.is-translated:not(.is-active) .sentence-text {
+  text-decoration: underline;
+  text-decoration-color: var(--translated-line);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 5px;
+  text-decoration-skip-ink: auto;
+}
+
+:root[data-visibility="auto-hide"] .sentence-block.is-translated:not(.is-active):hover .sentence-text {
+  text-decoration-color: var(--rule-accent, var(--accent));
+}
+
+/* =========================================================
+   2. Unified Single Translation Slot (0px Jump on Edit!)
+   ========================================================= */
+.unified-slot {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--dur-close) var(--ease-close),
+    opacity 180ms var(--ease-close);
+}
+
+.unified-slot.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows var(--dur-open) var(--ease-spring-soft, var(--ease-open)),
+    opacity 220ms var(--ease-open) 35ms;
+}
+
+.unified-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* Stationary-grade fading ink rule: constant spacing for true 0px vertical jump */
+.writing-rule {
+  height: 1px;
+  margin: 7px 0;
+  background: linear-gradient(
+    90deg,
+    var(--rule-accent, var(--note-rule)) 0%,
+    var(--note-rule) 38%,
+    transparent 88%
+  );
+  opacity: 0;
+  transform: scaleX(0.28);
+  transform-origin: left center;
+  transition:
+    opacity var(--dur-close) var(--ease-close),
+    transform var(--dur-close) var(--ease-close);
+}
+
+.sentence-block.is-active .writing-rule {
+  opacity: 1;
+  transform: scaleX(1);
+  transition:
+    opacity var(--dur-open) var(--ease-open) 35ms,
+    transform var(--dur-open) var(--ease-spring-soft, var(--ease-open)) 35ms;
+}
+
+.editor-form {
+  margin: 0;
+}
+
+.editor-textarea {
+  display: block;
+  width: 100%;
+  field-sizing: content;
+  height: auto;
+  min-height: 1.62em;
+  min-block-size: 1lh;
+  max-height: 16.2em;
+  max-block-size: 10lh;
+  padding: 0;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  font-family: var(--font-sans);
+  font-size: var(--text-zh);
+  line-height: 1.62;
+  letter-spacing: 0.01em;
+  color: var(--ink-muted);
+  caret-color: var(--accent);
+  cursor: pointer;
+  transition: color 200ms var(--ease-open);
+}
+
+/* Resting muted Chinese subtly warms toward primary ink on hover before lifting */
+.sentence-block:hover:not(.is-active) .editor-textarea {
+  color: var(--ink);
+}
+
+@supports (color: color-mix(in oklab, black, white)) {
+  .sentence-block:hover:not(.is-active) .editor-textarea {
+    color: color-mix(in oklab, var(--ink) 72%, var(--ink-muted));
+  }
+}
+
+.sentence-block.is-active .editor-textarea,
+.para-drawer-shell .editor-textarea {
+  color: var(--ink);
+  cursor: text;
+}
+
+/* =========================================================
+   3. PAPER LIFT — Continuous Magazine Mode (自然段 + 自动隐藏)
+   ========================================================= */
+.para-continuous {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-optical-sizing: auto;
+  font-feature-settings: "kern" 1, "liga" 1;
+  hanging-punctuation: first last;
+  font-size: var(--text-en);
+  line-height: 1.84;
+  color: var(--ink);
+  text-wrap: pretty;
+}
+
+.inline-sentence {
+  cursor: pointer;
+  user-select: text;
+  -webkit-user-select: text;
+  border-radius: 7px;
+  padding: 2px 5px;
+  margin: 0 -3px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  transition:
+    background-color 180ms var(--ease-open),
+    opacity var(--dur-open) var(--ease-open),
+    text-decoration-color var(--dur-micro, 160ms) var(--ease-open);
+}
+
+.inline-sentence:hover:not(.is-active) {
+  background-color: var(--card-hover);
+}
+
+.inline-sentence:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.inline-sentence.is-active {
+  background-color: var(--inline-select);
+}
+
+.inline-sentence.is-translated:not(.is-active) {
+  text-decoration: underline;
+  text-decoration-color: var(--translated-line);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 5px;
+  text-decoration-skip-ink: auto;
+}
+
+.inline-sentence.is-translated:not(.is-active):hover {
+  text-decoration-color: var(--rule-accent, var(--accent));
+}
+
+.article-body.has-active .inline-sentence:not(.is-active) {
+  opacity: 0.34;
+}
+
+.article-body.has-active .inline-sentence:not(.is-active):hover {
+  opacity: 0.78;
+}
+
+/* Smooth lifted paper slip beneath continuous paragraph.
+   Extra negative horizontal margin + matching inner padding preserves the full
+   3-layer ambient shadow runway during open/close with zero clipping or overflow. */
+.para-drawer-collapse {
+  position: relative;
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  margin: 0 -32px;
+  transition:
+    grid-template-rows var(--dur-close) var(--ease-close),
+    margin-bottom var(--dur-close) var(--ease-close),
+    opacity 180ms var(--ease-close);
+}
+
+.para-drawer-collapse.is-open {
+  z-index: 2;
+  grid-template-rows: 1fr;
+  margin-bottom: -16px;
+  opacity: 1;
+  transition:
+    grid-template-rows var(--dur-open) var(--ease-spring-soft, var(--ease-open)),
+    margin-bottom var(--dur-open) var(--ease-spring-soft, var(--ease-open)),
+    opacity 240ms var(--ease-open) 30ms;
+}
+
+.para-drawer-inner {
+  overflow: hidden;
+  min-height: 0;
+  padding: 0 32px;
+}
+
+.para-drawer-shell {
+  position: relative;
+  margin: 12px 0 32px;
+  padding: 15px 22px 15px 24px;
+  border-radius: 20px;
+  background-color: var(--card-lift);
+  box-shadow: var(--elevation-lift);
+  transform: translateY(-5px) scale(0.99);
+  transition: transform var(--dur-close) var(--ease-close);
+}
+
+/* Whisper-quiet ink-fade marginalia accent bar tying the slip to the highlighted sentence */
+.para-drawer-shell::before {
+  content: "";
+  position: absolute;
+  left: 10px;
+  top: 16px;
+  bottom: 16px;
+  width: 2px;
+  border-radius: 999px;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    var(--rule-accent, var(--note-rule)) 26%,
+    var(--rule-accent, var(--note-rule)) 74%,
+    transparent 100%
+  );
+  opacity: 0;
+  transform: scaleY(0.35);
+  transform-origin: center top;
+  pointer-events: none;
+  transition:
+    opacity var(--dur-close) var(--ease-close),
+    transform var(--dur-close) var(--ease-close);
+}
+
+.para-drawer-collapse.is-open .para-drawer-shell {
+  transform: none;
+  transition: transform var(--dur-open) var(--ease-spring-soft, var(--ease-open));
+}
+
+.para-drawer-collapse.is-open .para-drawer-shell::before {
+  opacity: 1;
+  transform: scaleY(1);
+  transition:
+    opacity var(--dur-open) var(--ease-open) 45ms,
+    transform var(--dur-open) var(--ease-spring-soft, var(--ease-open)) 45ms;
+}
+
+.para-drawer-shell .editor-form {
+  padding-top: 0;
+}
+
+/* =========================================================
+   4. Reduced Motion, Forced Colors & Responsive
+   ========================================================= */
+@media (prefers-reduced-motion: reduce) {
+  .sentence-block,
+  .sentence-block.is-active {
+    transform: none;
+    transition:
+      background-color 140ms ease,
+      box-shadow 140ms ease,
+      opacity 140ms ease;
+  }
+
+  .sentence-block:not(.is-active):has(.sentence-trigger:active),
+  .para-drawer-shell,
+  .para-drawer-collapse.is-open .para-drawer-shell {
+    transform: none;
+  }
+
+  .unified-slot,
+  .unified-slot.is-open,
+  .para-drawer-collapse,
+  .para-drawer-collapse.is-open {
+    transition:
+      grid-template-rows 140ms ease,
+      opacity 140ms ease;
+  }
+
+  .writing-rule,
+  .sentence-block.is-active .writing-rule {
+    transform: scaleX(1);
+    transition: opacity 140ms ease;
+  }
+
+  .para-drawer-shell::before,
+  .para-drawer-collapse.is-open .para-drawer-shell::before {
+    transform: scaleY(1);
+    transition: opacity 140ms ease;
+  }
+}
+
+@media (forced-colors: active) {
+  .sentence-trigger:focus-visible,
+  .inline-sentence:focus-visible {
+    outline-color: Highlight;
+  }
+
+  .sentence-block.is-active,
+  .para-drawer-shell {
+    border: 1px solid CanvasText;
+  }
+
+  .para-drawer-shell::before {
+    background: CanvasText;
+  }
+
+  .inline-sentence.is-active {
+    outline: 1px solid Highlight;
+    outline-offset: 1px;
+  }
+}
+
+@media (max-width: 640px) {
+  .article-body {
+    gap: 26px;
+  }
+
+  .sentence-block {
+    padding: 10px 14px;
+    margin: 0 -14px;
+    border-radius: 18px;
+  }
+
+  .sentence-block.is-active {
+    padding-top: 14px;
+    padding-bottom: 14px;
+    margin-top: 6px;
+    margin-bottom: 6px;
+  }
+
+  .para-drawer-collapse {
+    margin: 0 -20px;
+  }
+
+  .para-drawer-collapse.is-open {
+    margin-bottom: -14px;
+  }
+
+  .para-drawer-inner {
+    padding: 0 20px;
+  }
+
+  .para-drawer-shell {
+    margin: 10px 0 28px;
+    padding: 14px 18px 14px 20px;
+    border-radius: 18px;
+  }
+
+  .para-drawer-shell::before {
+    left: 9px;
+    top: 15px;
+    bottom: 15px;
+  }
+}

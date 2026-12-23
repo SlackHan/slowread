@@ -821,6 +821,7 @@ export function App() {
 
   const isArticleComplete = sentenceCount > 0 && translatedCount >= sentenceCount;
   const shortcutLabel = getIsMac() ? '⌘K' : 'Ctrl+K';
+  const lookupKeyLabel = getIsMac() ? '⌥' : 'Alt';
 
   const openLibrary = useCallback(
     (initialTab: LibraryTab = 'list') => {
@@ -875,14 +876,43 @@ export function App() {
 
       <main className="sheet">
         {isLoading ? (
-          <div className="sheet-state" role="status" aria-live="polite">
-            正在展开纸面…
+          <div className="sheet-skeleton" role="status" aria-live="polite">
+            <div className="sheet-skeleton-title" aria-hidden="true" />
+            <div className="sheet-skeleton-group" aria-hidden="true">
+              <div className="sheet-skeleton-line" style={{ width: '96%' }} />
+              <div className="sheet-skeleton-line" style={{ width: '92%' }} />
+              <div className="sheet-skeleton-line" style={{ width: '68%' }} />
+            </div>
+            <div className="sheet-skeleton-group" aria-hidden="true">
+              <div className="sheet-skeleton-line" style={{ width: '94%' }} />
+              <div className="sheet-skeleton-line" style={{ width: '88%' }} />
+              <div className="sheet-skeleton-line" style={{ width: '81%' }} />
+              <div className="sheet-skeleton-line" style={{ width: '44%' }} />
+            </div>
+            <p className="sheet-skeleton-caption">正在展开纸面…</p>
           </div>
         ) : loadError ? (
           <div className="sheet-state" role="alert">
+            <svg
+              className="sheet-state-emblem"
+              width="36"
+              height="36"
+              viewBox="0 0 36 36"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M9.5 6.5h11.5L27.5 13V28a1.5 1.5 0 0 1-1.5 1.5H9.5A1.5 1.5 0 0 1 8 28V8a1.5 1.5 0 0 1 1.5-1.5Z" />
+              <path d="M21 6.5V12a1 1 0 0 0 1 1h5.5" />
+              <path d="M13 18.5h10" />
+              <path d="M13 23h6.5" />
+            </svg>
             <h1 className="sheet-state-title">无法加载文章</h1>
             <p className="sheet-state-desc">{loadError}</p>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <div className="sheet-state-actions">
               <button
                 type="button"
                 className="pill-primary"
@@ -921,11 +951,39 @@ export function App() {
             </div>
 
             <footer className="sheet-footer">
-              <span className={isArticleComplete ? 'completion-note' : undefined}>
-                {isArticleComplete
-                  ? `全文已译完 · ${sentenceCount} 句`
-                  : `Tab / Enter 切句 · Esc 收起 · ${shortcutLabel} 文章库`}
-              </span>
+              {isArticleComplete ? (
+                <span className="completion-note">
+                  <svg
+                    className="completion-icon"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.75"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <circle cx="8" cy="8" r="6" opacity="0.32" />
+                    <path d="M5.2 8.2L7.1 10.1L10.9 6.1" />
+                  </svg>
+                  <span>全文已译完 · {sentenceCount} 句</span>
+                </span>
+              ) : (
+                <span>
+                  <kbd className="kbd-key">Tab</kbd>
+                  {' / '}
+                  <kbd className="kbd-key">Enter</kbd>
+                  {' 切句 · '}
+                  <kbd className="kbd-key">{lookupKeyLabel}</kbd>
+                  {' 点词 · '}
+                  <kbd className="kbd-key">Esc</kbd>
+                  {' 收起 · '}
+                  <kbd className="kbd-key">{shortcutLabel}</kbd>
+                  {' 文章库'}
+                </span>
+              )}
               {noticeError ? (
                 <>
                   <span className="visually-hidden" role="alert">
@@ -956,7 +1014,13 @@ export function App() {
                 </>
               ) : (
                 <span
-                  className={`sync-status${saveState === 'saved' ? ' is-saved' : ''}`}
+                  className={`sync-status${
+                    saveState === 'saving'
+                      ? ' is-saving'
+                      : saveState === 'saved'
+                        ? ' is-saved'
+                        : ''
+                  }`}
                   aria-live="polite"
                 >
                   {saveState === 'saving'
@@ -970,17 +1034,36 @@ export function App() {
           </>
         ) : (
           <div className="sheet-state">
+            <svg
+              className="sheet-state-emblem"
+              width="36"
+              height="36"
+              viewBox="0 0 36 36"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M9.5 6.5h11.5L27.5 13V28a1.5 1.5 0 0 1-1.5 1.5H9.5A1.5 1.5 0 0 1 8 28V8a1.5 1.5 0 0 1 1.5-1.5Z" />
+              <path d="M21 6.5V12a1 1 0 0 0 1 1h5.5" />
+              <path d="M13 18.5h10" />
+              <path d="M13 23h6.5" />
+            </svg>
             <h1 className="sheet-state-title">纸面尚空</h1>
             <p className="sheet-state-desc">
               粘贴一篇英文文章，或直接拖入 .txt / .md 文件开始逐句慢读翻译。
             </p>
-            <button
-              type="button"
-              className="pill-primary"
-              onClick={() => openLibrary('import')}
-            >
-              导入英文文章
-            </button>
+            <div className="sheet-state-actions">
+              <button
+                type="button"
+                className="pill-primary"
+                onClick={() => openLibrary('import')}
+              >
+                导入英文文章
+              </button>
+            </div>
             {renderInlineStatusAlert()}
           </div>
         )}
@@ -1000,6 +1083,23 @@ export function App() {
       {isWindowDragging ? (
         <div className="drop-veil" aria-hidden="true">
           <div className="drop-veil-card">
+            <svg
+              className="drop-veil-icon"
+              width="40"
+              height="40"
+              viewBox="0 0 40 40"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.35"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M11 6.5h12L30 13.5V32a2 2 0 0 1-2 2H11a2 2 0 0 1-2-2V8.5a2 2 0 0 1 2-2Z" />
+              <path d="M23 6.5V12a1.5 1.5 0 0 0 1.5 1.5H30" />
+              <path d="M19.5 18.5v9" />
+              <path d="M15.8 24l3.7 3.7 3.7-3.7" />
+            </svg>
             <p className="drop-veil-title">松开导入英文文章</p>
             <p className="drop-veil-hint">支持 .txt、.md 与 .markdown 文件，自动分段分句</p>
           </div>

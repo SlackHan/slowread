@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent, FormEvent } from 'react';
+import '../styles/library.css';
 import type { ArticleSummary, CreateArticleRequest } from '../types/article.ts';
 import { SegmentedControl } from './SegmentedControl.tsx';
 import type { SegmentedOption } from './SegmentedControl.tsx';
@@ -83,6 +84,45 @@ export function isSupportedTextFile(file: File): boolean {
   return /\.(txt|md|markdown)$/i.test(file.name);
 }
 
+function formatRelativeTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+
+  const now = new Date();
+  const diffMs = now.getTime() - date.getTime();
+  if (diffMs >= -60_000 && diffMs < 60_000) {
+    return '刚刚';
+  }
+
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startOfDate = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const dayDiff = Math.round((startOfToday - startOfDate) / 86_400_000);
+
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  if (dayDiff === 0) {
+    return `今天 ${hh}:${mm}`;
+  }
+  if (dayDiff === 1) {
+    return '昨天';
+  }
+
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  if (date.getFullYear() === now.getFullYear()) {
+    return `${month}月${day}日`;
+  }
+  return `${date.getFullYear()}年${month}月${day}日`;
+}
+
+function computePasteStats(text: string): { paragraphs: number; words: number } {
+  const trimmed = text.trim();
+  if (!trimmed) return { paragraphs: 0, words: 0 };
+  const paragraphs = trimmed.split(/\r?\n\s*\r?\n+/).filter((p) => p.trim().length > 0).length;
+  const words = trimmed.split(/\s+/).filter(Boolean).length;
+  return { paragraphs, words };
+}
+
 function ProgressRing({ completed, total }: { completed: number; total: number }) {
   const ratio = total > 0 ? Math.min(1, Math.max(0, completed / total)) : 0;
   const isDone = total > 0 && ratio >= 1;
@@ -157,6 +197,8 @@ export function LibrarySheet({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const pasteStats = useMemo(() => computePasteStats(contentInput), [contentInput]);
 
   const requestClose = useCallback(() => {
     const dialog = dialogRef.current;
@@ -385,17 +427,24 @@ export function LibrarySheet({
           文章库与导入
         </h2>
 
-        <SegmentedControl
-          name={`${idPrefix}-sheet-tab`}
-          ariaLabel="文章库切换"
-          options={TAB_OPTIONS}
-          value={tab}
-          onChange={(nextTab) => {
-            setTab(nextTab);
-            setConfirmDeleteId(null);
-            setErrorMsg(null);
-          }}
-        />
+        <div className="sheet-dialog-header-left">
+          <SegmentedControl
+            name={`${idPrefix}-sheet-tab`}
+            ariaLabel="文章库切换"
+            options={TAB_OPTIONS}
+            value={tab}
+            onChange={(nextTab) => {
+              setTab(nextTab);
+              setConfirmDeleteId(null);
+              setErrorMsg(null);
+            }}
+          />
+          {articles.length > 0 ? (
+            <span className="sheet-dialog-count" aria-label={`共 ${articles.length} 篇文章`}>
+              {articles.length} 篇
+            </span>
+          ) : null}
+        </div>
 
         <button
           ref={closeBtnRef}
@@ -441,6 +490,9 @@ export function LibrarySheet({
                   const isCurrent = item.id === activeArticleId;
                   const isConfirming = confirmDeleteId === item.id;
                   const isDeleting = deletingId === item.id;
+                  const isComplete =
+                    item.sentenceCount > 0 && item.translatedCount >= item.sentenceCount;
+                  const relativeTime = formatRelativeTime(item.updatedAt);
 
                   return (
                     <li className="article-row" key={item.id}>
@@ -460,9 +512,14 @@ export function LibrarySheet({
                               aria-hidden="true"
                             />
                           ) : null}
-                          <span className="article-row-title" lang="en">{item.title}</span>
+                          <span className="article-row-text">
+                            <span className="article-row-title" lang="en">{item.title}</span>
+                            {relativeTime ? (
+                              <span className="article-row-sub">{relativeTime}</span>
+                            ) : null}
+                          </span>
                         </span>
-                        <span className="article-row-meta">
+                        <span className={`article-row-meta${isComplete ? ' is-complete' : ''}`}>
                           <ProgressRing
                             completed={item.translatedCount}
                             total={item.sentenceCount}
@@ -522,6 +579,23 @@ export function LibrarySheet({
             </>
           ) : (
             <div className="library-empty">
+              <svg
+                className="library-empty-icon"
+                width="32"
+                height="32"
+                viewBox="0 0 36 36"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.25"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M9.5 6.5h11.5L27.5 13V28a1.5 1.5 0 0 1-1.5 1.5H9.5A1.5 1.5 0 0 1 8 28V8a1.5 1.5 0 0 1 1.5-1.5Z" />
+                <path d="M21 6.5V12a1 1 0 0 0 1 1h5.5" />
+                <path d="M13 18.5h10" />
+                <path d="M13 23h6.5" />
+              </svg>
               <p>还没有保存的文章</p>
               <button
                 type="button"
@@ -564,6 +638,23 @@ export function LibrarySheet({
                   }
                 }}
               />
+              <svg
+                className="file-dropzone-icon"
+                width="28"
+                height="28"
+                viewBox="0 0 28 28"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M7.5 4.5h8.5L22 10.5V22a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 6 22V6a1.5 1.5 0 0 1 1.5-1.5Z" />
+                <path d="M16 4.5V9.3a1.2 1.2 0 0 0 1.2 1.2H22" />
+                <path d="M14 19v-6.2" />
+                <path d="M11.3 15.4 14 12.7l2.7 2.7" />
+              </svg>
               <span className="file-dropzone-title">
                 {isSubmitting ? '正在导入…' : '选择或拖入 .txt / .md 文件'}
               </span>
@@ -607,6 +698,10 @@ export function LibrarySheet({
                   <p className="import-error" role="alert">
                     {errorMsg}
                   </p>
+                ) : pasteStats.words > 0 ? (
+                  <span className="import-stats" aria-live="polite">
+                    {pasteStats.paragraphs} 段 · {pasteStats.words} 词
+                  </span>
                 ) : (
                   <span />
                 )}

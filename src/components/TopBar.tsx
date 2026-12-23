@@ -1,9 +1,10 @@
-import { useEffect, useId, useLayoutEffect, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import {
   applyThemeToDocument,
   DEFAULT_THEME_ID,
+  getThemeDefinition,
   isThemeId,
   readStoredTheme,
   THEME_STORAGE_KEY,
@@ -13,6 +14,7 @@ import {
 import type { ThemeId } from '../lib/themes.ts';
 import { SegmentedControl } from './SegmentedControl.tsx';
 import type { SegmentedOption } from './SegmentedControl.tsx';
+import '../styles/topbar.css';
 
 export type LayoutMode = 'magazine' | 'editorial';
 export type VisibilityMode = 'bilingual' | 'auto-hide';
@@ -136,6 +138,61 @@ function runThemeWipe(
   }
 }
 
+function MiniProgressRing({
+  completed,
+  total,
+}: {
+  completed: number;
+  total: number;
+}) {
+  const ratio = total > 0 ? Math.min(1, Math.max(0, completed / total)) : 0;
+  const isDone = total > 0 && ratio >= 1;
+  const radius = 5.5;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference * (1 - ratio);
+
+  return (
+    <svg
+      className={`brand-ring${isDone ? ' is-done' : ''}`}
+      width="14"
+      height="14"
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+    >
+      <circle
+        className="brand-ring-track"
+        cx="8"
+        cy="8"
+        r={radius}
+        fill="none"
+        strokeWidth="1.7"
+      />
+      {isDone ? (
+        <path
+          className="brand-ring-check"
+          d="M5.2 8.2L7.1 10.1L10.9 6.1"
+          fill="none"
+          strokeWidth="1.7"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      ) : ratio > 0 ? (
+        <circle
+          className="brand-ring-arc"
+          cx="8"
+          cy="8"
+          r={radius}
+          fill="none"
+          strokeWidth="1.7"
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={offset}
+        />
+      ) : null}
+    </svg>
+  );
+}
+
 export function TopBar({
   translatedCount,
   sentenceCount,
@@ -146,6 +203,10 @@ export function TopBar({
   onOpenLibrary,
 }: TopBarProps) {
   const [theme, setTheme] = useState<ThemeId>(readStoredTheme);
+  const [previewThemeId, setPreviewThemeId] = useState<ThemeId | null>(null);
+  const [isScrolled, setIsScrolled] = useState(false);
+  const [isTicking, setIsTicking] = useState(false);
+  const prevProgressRef = useRef<{ translated: number; total: number } | null>(null);
   const themePopoverId = useId();
 
   const progressPct =
@@ -155,10 +216,37 @@ export function TopBar({
   const isComplete = sentenceCount > 0 && translatedCount >= sentenceCount;
   const isMac = getIsMac();
   const libraryShortcutHint = isMac ? '⌘K' : 'Ctrl+K';
+  const activePreviewTheme = getThemeDefinition(previewThemeId ?? theme);
 
   useLayoutEffect(() => {
     applyThemeToDocument(theme);
   }, [theme]);
+
+  useEffect(() => {
+    const syncScroll = () => {
+      const next = window.scrollY > 12;
+      setIsScrolled((prev) => (prev === next ? prev : next));
+    };
+    syncScroll();
+    window.addEventListener('scroll', syncScroll, { passive: true });
+    return () => window.removeEventListener('scroll', syncScroll);
+  }, []);
+
+  useEffect(() => {
+    const prev = prevProgressRef.current;
+    prevProgressRef.current = { translated: translatedCount, total: sentenceCount };
+    if (
+      !prev ||
+      prev.total !== sentenceCount ||
+      prev.translated === translatedCount ||
+      translatedCount <= 0
+    ) {
+      return;
+    }
+    setIsTicking(true);
+    const timer = window.setTimeout(() => setIsTicking(false), 340);
+    return () => window.clearTimeout(timer);
+  }, [translatedCount, sentenceCount]);
 
   useEffect(() => {
     const handleStorage = (e: StorageEvent) => {
@@ -239,7 +327,7 @@ export function TopBar({
         />
       </div>
 
-      <header className="topbar">
+      <header className={`topbar${isScrolled ? ' is-scrolled' : ''}`}>
         <div className="topbar-inner">
           <div className="brand">
             <button
@@ -252,27 +340,37 @@ export function TopBar({
             >
               <span className="brand-icon" aria-hidden="true">
                 <svg
-                  width="15"
-                  height="15"
+                  width="16"
+                  height="16"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
-                  strokeWidth="1.8"
+                  strokeWidth="1.75"
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 >
-                  <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-                  <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+                  <path d="M5 18.5A2 2 0 0 0 7 20.5H19V16.5" />
+                  <path
+                    className="brand-folio-leaf"
+                    d="M5 18.5V5.5A2 2 0 0 1 7 3.5H19V16.5H7A2 2 0 0 0 5 18.5Z"
+                  />
+                  <path className="brand-folio-leaf" d="M9.5 8.5H15" strokeOpacity="0.55" />
                 </svg>
               </span>
               <span className="brand-name">Slow Reading</span>
+              <kbd className="brand-kbd" aria-hidden="true">
+                {libraryShortcutHint}
+              </kbd>
             </button>
             <span
-              className={`brand-progress${isComplete ? ' is-complete' : ''}`}
+              className={`brand-progress${isComplete ? ' is-complete' : ''}${isTicking ? ' is-ticking' : ''}`}
               role="status"
               aria-label={`翻译进度 ${progressPct}%`}
             >
-              {translatedCount} / {sentenceCount}
+              <MiniProgressRing completed={translatedCount} total={sentenceCount} />
+              <span className="brand-count">
+                {translatedCount} / {sentenceCount}
+              </span>
             </span>
           </div>
 
@@ -308,8 +406,36 @@ export function TopBar({
                 className="theme-popover"
                 role="group"
                 aria-label="阅读配色主题"
+                onToggle={(e) => {
+                  if (e.newState === 'closed') {
+                    setPreviewThemeId(null);
+                  }
+                }}
               >
-                <div className="theme-grid">
+                <div className="theme-popover-head">
+                  <span className="theme-popover-meta">
+                    <span
+                      className="theme-popover-accent-dot"
+                      data-swatch={activePreviewTheme.id}
+                      aria-hidden="true"
+                    />
+                    <span className="theme-popover-name theme-name-light">
+                      {activePreviewTheme.lightName}
+                    </span>
+                    <span className="theme-popover-name theme-name-dark">
+                      {activePreviewTheme.darkName}
+                    </span>
+                  </span>
+                </div>
+                <div
+                  className="theme-grid"
+                  onMouseLeave={() => setPreviewThemeId(null)}
+                  onBlur={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                      setPreviewThemeId(null);
+                    }
+                  }}
+                >
                   {THEMES.map((item) => {
                     const isSelected = item.id === theme;
                     return (
@@ -320,11 +446,15 @@ export function TopBar({
                         data-swatch={item.id}
                         aria-pressed={isSelected}
                         title={`${item.lightName} / ${item.darkName}`}
+                        onMouseEnter={() => setPreviewThemeId(item.id)}
+                        onFocus={() => setPreviewThemeId(item.id)}
                         onClick={(e) => handleSelectTheme(item.id, e)}
                       >
                         <span className="theme-swatch-chip" aria-hidden="true">
-                          <span className="theme-swatch-aa">Aa</span>
-                          <span className="theme-swatch-bar" />
+                          <span className="theme-swatch-sheet">
+                            <span className="theme-swatch-aa">Aa</span>
+                            <span className="theme-swatch-bar" />
+                          </span>
                         </span>
                         <span className="theme-swatch-label">{item.label}</span>
                       </button>

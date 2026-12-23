@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useId, useLayoutEffect, useRef } from 'react';
+import '../styles/topbar.css';
 
 export interface SegmentedOption<T extends string> {
   value: T;
@@ -167,7 +168,7 @@ export function SegmentedControl<T extends string>({
               }}
               htmlFor={inputId}
             >
-              {option.label}
+              <span className="segmented-label-text">{option.label}</span>
             </label>
           </Fragment>
         );

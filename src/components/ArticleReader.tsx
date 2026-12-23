@@ -5,10 +5,22 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
 } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import type {
+  KeyboardEvent as ReactKeyboardEvent,
+  MouseEvent as ReactMouseEvent,
+} from 'react';
+import {
+  DictClientError,
+  getCachedWord,
+  lookupWord,
+} from '../api/dictClient.ts';
 import type { ArticleSentence } from '../types/article.ts';
 import type { LayoutMode, VisibilityMode } from './TopBar.tsx';
+import { WordPopover } from './WordPopover.tsx';
+import type { WordAnchorRect, WordLookupState } from './WordPopover.tsx';
+import '../styles/reader.css';
 
 interface ArticleReaderProps {
   articleId: string;
@@ -33,6 +45,150 @@ const SUPPORTS_FIELD_SIZING =
   typeof CSS !== 'undefined' &&
   typeof CSS.supports === 'function' &&
   CSS.supports('field-sizing', 'content');
+
+const LOADING_DELAY_MS = 120;
+const SCROLL_DISMISS_DELTA_PX = 24;
+const MAX_LOOKUP_LENGTH = 48;
+const MAX_LOOKUP_WORDS = 3;
+const WORD_CHAR_RE = /[A-Za-z0-9'\u2019-]/;
+
+interface ActiveWordLookup {
+  query: string;
+  anchorRect: WordAnchorRect;
+  state: WordLookupState;
+}
+
+function cleanSelectedWord(raw: string): string | null {
+  const normalized = raw
+    .replaceAll('\u2018', "'")
+    .replaceAll('\u2019', "'")
+    .replaceAll('\u201c', '"')
+    .replaceAll('\u201d', '"')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9']+$/g, '')
+    .replace(/'$/, '');
+
+  if (!normalized || normalized.length > MAX_LOOKUP_LENGTH) return null;
+  if (!/[A-Za-z]/.test(normalized)) return null;
+  if (normalized.split(' ').length > MAX_LOOKUP_WORDS) return null;
+  return normalized;
+}
+
+function readWordSelectionIn(
+  container: Element,
+): { query: string; anchorRect: WordAnchorRect } | null {
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
+  if (!sel.anchorNode || !sel.focusNode) return null;
+  if (!container.contains(sel.anchorNode) || !container.contains(sel.focusNode)) {
+    return null;
+  }
+
+  const query = cleanSelectedWord(sel.toString());
+  if (!query) return null;
+
+  const range = sel.getRangeAt(0);
+  const clientRects = Array.from(range.getClientRects()).filter(
+    (r) => r.width > 0 && r.height > 0,
+  );
+  const rect =
+    clientRects.length === 1 ? clientRects[0] : range.getBoundingClientRect();
+  if (rect.width === 0 && rect.height === 0) return null;
+
+  return {
+    query,
+    anchorRect: {
+      top: rect.top,
+      bottom: rect.bottom,
+      left: rect.left,
+      right: rect.right,
+      width: rect.width,
+      height: rect.height,
+    },
+  };
+}
+
+type DocumentWithCaretPosition = Document & {
+  caretPositionFromPoint?: (
+    x: number,
+    y: number,
+  ) => { offsetNode: Node; offset: number } | null;
+  caretRangeFromPoint?: (x: number, y: number) => Range | null;
+};
+
+function readWordAtPoint(
+  container: Element,
+  clientX: number,
+  clientY: number,
+): { query: string; anchorRect: WordAnchorRect } | null {
+  const doc = document as DocumentWithCaretPosition;
+  let textNode: Node | null = null;
+  let offset = 0;
+
+  if (typeof doc.caretPositionFromPoint === 'function') {
+    const pos = doc.caretPositionFromPoint(clientX, clientY);
+    if (pos) {
+      textNode = pos.offsetNode;
+      offset = pos.offset;
+    }
+  } else if (typeof doc.caretRangeFromPoint === 'function') {
+    const range = doc.caretRangeFromPoint(clientX, clientY);
+    if (range) {
+      textNode = range.startContainer;
+      offset = range.startOffset;
+    }
+  }
+
+  if (!textNode || textNode.nodeType !== Node.TEXT_NODE) return null;
+  if (!container.contains(textNode)) return null;
+
+  const text = textNode.textContent ?? '';
+  if (!text) return null;
+
+  let pivot = Math.min(Math.max(offset, 0), text.length - 1);
+  if (!WORD_CHAR_RE.test(text[pivot] ?? '')) {
+    if (pivot > 0 && WORD_CHAR_RE.test(text[pivot - 1] ?? '')) {
+      pivot -= 1;
+    } else {
+      return null;
+    }
+  }
+
+  let start = pivot;
+  let end = pivot + 1;
+  while (start > 0 && WORD_CHAR_RE.test(text[start - 1])) start -= 1;
+  while (end < text.length && WORD_CHAR_RE.test(text[end])) end += 1;
+
+  while (start < end && /['\u2019-]/.test(text[start])) start += 1;
+  while (end > start && /['\u2019-]/.test(text[end - 1])) end -= 1;
+  if (start >= end) return null;
+
+  const query = cleanSelectedWord(text.slice(start, end));
+  if (!query) return null;
+
+  const range = document.createRange();
+  range.setStart(textNode, start);
+  range.setEnd(textNode, end);
+  const clientRects = Array.from(range.getClientRects()).filter(
+    (r) => r.width > 0 && r.height > 0,
+  );
+  const rect =
+    clientRects.length === 1 ? clientRects[0] : range.getBoundingClientRect();
+  if (rect.width === 0 && rect.height === 0) return null;
+
+  return {
+    query,
+    anchorRect: {
+      top: rect.top,
+      bottom: rect.bottom,
+      left: rect.left,
+      right: rect.right,
+      width: rect.width,
+      height: rect.height,
+    },
+  };
+}
 
 function syncTextareaHeightFallback(el: HTMLTextAreaElement | null): void {
   if (!el || SUPPORTS_FIELD_SIZING) return;
@@ -63,6 +219,133 @@ export function ArticleReader({
   const isEditorFocusedRef = useRef<boolean>(false);
   const prevActiveIdRef = useRef<string | null>(null);
   const prevIsContinuousRef = useRef<boolean>(isContinuous);
+  const drawerBreathAnimRef = useRef<Animation | null>(null);
+
+  const [wordLookup, setWordLookup] = useState<ActiveWordLookup | null>(null);
+  const wordLookupOpenRef = useRef(false);
+  const lookupSeqRef = useRef(0);
+  const lookupAbortRef = useRef<AbortController | null>(null);
+  const lookupLoadingTimerRef = useRef<number | null>(null);
+  const lookupScrollYRef = useRef<number>(0);
+
+  useEffect(() => {
+    wordLookupOpenRef.current = wordLookup !== null;
+  }, [wordLookup]);
+
+  const dismissLookup = useCallback(() => {
+    lookupSeqRef.current += 1;
+    lookupAbortRef.current?.abort();
+    lookupAbortRef.current = null;
+    if (lookupLoadingTimerRef.current !== null) {
+      window.clearTimeout(lookupLoadingTimerRef.current);
+      lookupLoadingTimerRef.current = null;
+    }
+    wordLookupOpenRef.current = false;
+    setWordLookup(null);
+  }, []);
+
+  const openWordLookup = useCallback((query: string, anchorRect: WordAnchorRect) => {
+    lookupAbortRef.current?.abort();
+    if (lookupLoadingTimerRef.current !== null) {
+      window.clearTimeout(lookupLoadingTimerRef.current);
+      lookupLoadingTimerRef.current = null;
+    }
+
+    const seq = ++lookupSeqRef.current;
+    lookupScrollYRef.current = window.scrollY;
+
+    const cached = getCachedWord(query);
+    if (cached.hit) {
+      setWordLookup({
+        query,
+        anchorRect,
+        state: cached.entry
+          ? { status: 'found', entry: cached.entry }
+          : { status: 'not-found' },
+      });
+      return;
+    }
+
+    const controller = new AbortController();
+    lookupAbortRef.current = controller;
+
+    // Avoid flashing a "查询中…" card for sub-120ms local SQLite lookups
+    lookupLoadingTimerRef.current = window.setTimeout(() => {
+      if (lookupSeqRef.current !== seq) return;
+      setWordLookup({
+        query,
+        anchorRect,
+        state: { status: 'loading' },
+      });
+    }, LOADING_DELAY_MS);
+
+    void lookupWord(query, controller.signal)
+      .then((res) => {
+        if (lookupSeqRef.current !== seq) return;
+        if (lookupLoadingTimerRef.current !== null) {
+          window.clearTimeout(lookupLoadingTimerRef.current);
+          lookupLoadingTimerRef.current = null;
+        }
+        setWordLookup({
+          query: res.query,
+          anchorRect,
+          state: res.entry
+            ? { status: 'found', entry: res.entry }
+            : { status: 'not-found' },
+        });
+      })
+      .catch((err) => {
+        if (lookupSeqRef.current !== seq) return;
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        if (lookupLoadingTimerRef.current !== null) {
+          window.clearTimeout(lookupLoadingTimerRef.current);
+          lookupLoadingTimerRef.current = null;
+        }
+        setWordLookup({
+          query,
+          anchorRect,
+          state:
+            err instanceof DictClientError && err.status === 503
+              ? { status: 'unavailable' }
+              : { status: 'error' },
+        });
+      });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      lookupAbortRef.current?.abort();
+      if (lookupLoadingTimerRef.current !== null) {
+        window.clearTimeout(lookupLoadingTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Dismiss word popover on article, active sentence, mode, or dialog changes
+  useEffect(() => {
+    dismissLookup();
+  }, [articleId, activeId, layout, visibility, isDialogOpen, dismissLookup]);
+
+  // Dismiss word popover on meaningful scroll or viewport resize
+  useEffect(() => {
+    if (!wordLookup) return;
+
+    const handleScroll = () => {
+      if (Math.abs(window.scrollY - lookupScrollYRef.current) > SCROLL_DISMISS_DELTA_PX) {
+        dismissLookup();
+      }
+    };
+    const handleResize = () => {
+      dismissLookup();
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('resize', handleResize);
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('resize', handleResize);
+    };
+  }, [wordLookup, dismissLookup]);
 
   const { flatSentences, sentenceById } = useMemo(() => {
     const flat: IndexedSentence[] = [];
@@ -84,6 +367,8 @@ export function ArticleReader({
 
   useEffect(() => {
     lastDrawerSentenceRef.current.clear();
+    drawerBreathAnimRef.current?.cancel();
+    drawerBreathAnimRef.current = null;
   }, [articleId]);
 
   const activeSentence = activeId !== null ? (sentenceById.get(activeId) ?? null) : null;
@@ -126,10 +411,11 @@ export function ArticleReader({
 
   const activate = useCallback(
     (id: string | null, moveCaretToEnd = true) => {
+      dismissLookup();
       moveCaretToEndRef.current = moveCaretToEnd;
       onActiveIdChange(id);
     },
-    [onActiveIdChange],
+    [onActiveIdChange, dismissLookup],
   );
 
   const toggleSentence = useCallback(
@@ -141,6 +427,48 @@ export function ArticleReader({
       }
     },
     [activeId, activate],
+  );
+
+  const handleSentenceMouseDown = useCallback((e: ReactMouseEvent<HTMLElement>) => {
+    // Keep keyboard focus & caret inside the active translation <textarea> during Alt+Click lookup
+    if (e.altKey) {
+      e.preventDefault();
+    }
+  }, []);
+
+  const handleSentenceMouseUp = useCallback(
+    (e: ReactMouseEvent<HTMLElement>) => {
+      if (e.altKey) return;
+      const result = readWordSelectionIn(e.currentTarget);
+      if (!result) return;
+      openWordLookup(result.query, result.anchorRect);
+    },
+    [openWordLookup],
+  );
+
+  const handleSentenceClick = useCallback(
+    (id: string, e: ReactMouseEvent<HTMLElement>) => {
+      e.stopPropagation();
+      if (e.altKey) {
+        e.preventDefault();
+        const hit = readWordAtPoint(e.currentTarget, e.clientX, e.clientY);
+        if (hit) {
+          openWordLookup(hit.query, hit.anchorRect);
+        }
+        return;
+      }
+      if (hasSelectionWithin(e.currentTarget)) return;
+
+      // Dismiss an open word popover first without expanding or collapsing any sentence
+      if (wordLookupOpenRef.current) {
+        dismissLookup();
+        return;
+      }
+
+      // Single-click always lifts or collapses immediately (0ms, zero timers)
+      toggleSentence(id);
+    },
+    [dismissLookup, openWordLookup, toggleSentence],
   );
 
   const moveSentence = useCallback(
@@ -160,14 +488,19 @@ export function ArticleReader({
     [flatSentences, sentenceById, activate],
   );
 
-  // Focus & gentle auto-scroll when active sentence or render mode changes
+  // Focus, smooth same-paragraph cross-breath & gentle auto-scroll when active sentence or render mode changes
   useLayoutEffect(() => {
-    const activeChanged = activeId !== prevActiveIdRef.current;
+    const prevActiveId = prevActiveIdRef.current;
+    const prevActiveSentence =
+      prevActiveId !== null ? (sentenceById.get(prevActiveId) ?? null) : null;
+    const activeChanged = activeId !== prevActiveId;
     const modeChanged = isContinuous !== prevIsContinuousRef.current;
     prevActiveIdRef.current = activeId;
     prevIsContinuousRef.current = isContinuous;
 
     if (activeSentence === null) {
+      drawerBreathAnimRef.current?.cancel();
+      drawerBreathAnimRef.current = null;
       const activeEl = document.activeElement;
       if (
         activeEl instanceof HTMLTextAreaElement &&
@@ -191,6 +524,28 @@ export function ArticleReader({
     const shouldFocus = activeChanged || (modeChanged && isEditorFocusedRef.current);
     if (!shouldFocus) return;
 
+    const prefersReducedMotion = window.matchMedia(
+      '(prefers-reduced-motion: reduce)',
+    ).matches;
+
+    // Gentle opacity cross-breath when switching sentences inside the same Magazine drawer
+    // (preserves the persistent <textarea> node so focus, IME state & ClearType stay intact)
+    if (
+      isContinuous &&
+      activeChanged &&
+      !modeChanged &&
+      prevActiveSentence !== null &&
+      prevActiveSentence.pIdx === activeSentence.pIdx &&
+      !prefersReducedMotion &&
+      typeof focusTarget.animate === 'function'
+    ) {
+      drawerBreathAnimRef.current?.cancel();
+      drawerBreathAnimRef.current = focusTarget.animate(
+        [{ opacity: 0.22 }, { opacity: 1 }],
+        { duration: 210, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+      );
+    }
+
     focusTarget.focus({ preventScroll: true });
     if (moveCaretToEndRef.current) {
       const len = focusTarget.value.length;
@@ -205,10 +560,7 @@ export function ArticleReader({
     const rafId = window.requestAnimationFrame(() => {
       if (!scrollTarget.isConnected) return;
       const rect = scrollTarget.getBoundingClientRect();
-      if (rect.top < 110 || rect.bottom > window.innerHeight - 90) {
-        const prefersReducedMotion = window.matchMedia(
-          '(prefers-reduced-motion: reduce)',
-        ).matches;
+      if (rect.top < 116 || rect.bottom > window.innerHeight - 104) {
         scrollTarget.scrollIntoView({
           behavior: prefersReducedMotion ? 'auto' : 'smooth',
           block: 'center',
@@ -219,17 +571,18 @@ export function ArticleReader({
     return () => {
       window.cancelAnimationFrame(rafId);
     };
-  }, [activeId, activeSentence, isContinuous]);
+  }, [activeId, activeSentence, isContinuous, sentenceById]);
 
-  // Outside click closes active spotlight
+  // Outside click closes word popover first, then active spotlight
   useEffect(() => {
     const handleDocumentClick = (e: MouseEvent) => {
-      if (activeId === null || isDialogOpen) return;
+      if (isDialogOpen) return;
       if (window.getSelection()?.toString().trim()) return;
       const target = e.target;
       if (
         target instanceof Element &&
-        (target.closest('.sentence-block') ||
+        (target.closest('.word-popover') ||
+          target.closest('.sentence-block') ||
           target.closest('.inline-sentence') ||
           target.closest('.para-drawer-shell') ||
           target.closest('.topbar') ||
@@ -238,12 +591,39 @@ export function ArticleReader({
       ) {
         return;
       }
-      activate(null);
+      if (wordLookupOpenRef.current) {
+        dismissLookup();
+        return;
+      }
+      if (activeId !== null) {
+        activate(null);
+      }
     };
 
     document.addEventListener('click', handleDocumentClick);
     return () => document.removeEventListener('click', handleDocumentClick);
-  }, [activeId, isDialogOpen, activate]);
+  }, [activeId, isDialogOpen, activate, dismissLookup]);
+
+  // Global Esc dismisses an open word popover first, then collapses active sentence
+  useEffect(() => {
+    if ((!wordLookup && activeId === null) || isDialogOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (wordLookupOpenRef.current) {
+          dismissLookup();
+          return;
+        }
+        if (activeId !== null) {
+          activate(null);
+        }
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [wordLookup, activeId, isDialogOpen, activate, dismissLookup]);
 
   // Global Tab / Enter when nothing is active selects first untranslated sentence
   useEffect(() => {
@@ -276,6 +656,12 @@ export function ArticleReader({
     return () => document.removeEventListener('keydown', handleDocumentKeyDown);
   }, [activeId, isDialogOpen, flatSentences, translations, activate]);
 
+  const hasSelectionWithin = (container: Element): boolean => {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.toString().trim()) return false;
+    return sel.anchorNode !== null && container.contains(sel.anchorNode);
+  };
+
   const handleEditorKeyDown = (
     e: ReactKeyboardEvent<HTMLTextAreaElement>,
     sentenceId: string | null,
@@ -297,6 +683,11 @@ export function ArticleReader({
 
     if (e.key === 'Escape') {
       e.preventDefault();
+      if (wordLookupOpenRef.current) {
+        e.stopPropagation();
+        dismissLookup();
+        return;
+      }
       activate(null);
     }
   };
@@ -338,11 +729,11 @@ export function ArticleReader({
                         tabIndex={0}
                         role="button"
                         aria-expanded={isActive}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleSentence(sentence.id);
-                        }}
+                        onMouseDown={handleSentenceMouseDown}
+                        onClick={(e) => handleSentenceClick(sentence.id, e)}
+                        onMouseUp={handleSentenceMouseUp}
                         onKeyDown={(e) => {
+                          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                           if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault();
                             e.stopPropagation();
@@ -401,6 +792,7 @@ export function ArticleReader({
                           isEditorFocusedRef.current = false;
                         }}
                         onChange={(e) => {
+                          dismissLookup();
                           syncTextareaHeightFallback(e.currentTarget);
                           if (isDrawerOpen && activeSentence) {
                             onTranslationChange(activeSentence.id, e.target.value);
@@ -450,17 +842,25 @@ export function ArticleReader({
 
               return (
                 <div className={blockClasses} key={sentence.id}>
-                  <button
-                    type="button"
+                  <div
                     className="sentence-trigger"
+                    tabIndex={0}
+                    role="button"
                     aria-expanded={isActive}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleSentence(sentence.id);
+                    onMouseDown={handleSentenceMouseDown}
+                    onClick={(e) => handleSentenceClick(sentence.id, e)}
+                    onMouseUp={handleSentenceMouseUp}
+                    onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        toggleSentence(sentence.id);
+                      }
                     }}
                   >
                     <span className="sentence-text" lang="en">{sentence.text}</span>
-                  </button>
+                  </div>
 
                   <div
                     className={`unified-slot${slotVisible ? ' is-open' : ''}`}
@@ -509,6 +909,7 @@ export function ArticleReader({
                             }
                           }}
                           onChange={(e) => {
+                            dismissLookup();
                             syncTextareaHeightFallback(e.currentTarget);
                             onTranslationChange(sentence.id, e.target.value);
                           }}
@@ -530,6 +931,13 @@ export function ArticleReader({
           </section>
         );
       })}
+      {wordLookup ? (
+        <WordPopover
+          query={wordLookup.query}
+          anchorRect={wordLookup.anchorRect}
+          state={wordLookup.state}
+        />
+      ) : null}
     </article>
   );
 }

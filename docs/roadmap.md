@@ -13,6 +13,10 @@
   - `Intl.Segmenter('en', { granularity: 'sentence' })` + fallback regex splitter with protection for titles, abbreviations, multi-period acronyms, decimals, versions, URLs/emails, and quoted speech.
   - Strips UTF-8 BOM, YAML frontmatter, CommonMark thematic breaks, and Markdown heading prefixes (`#`–`######`) on import.
   - Verified by 44 unit & integration tests across 4 test files (`segmenter`, `themes`, `storage`, `apiHandler`).
+- **Offline In-Page Word Lookup**
+  - Local read-only ECDICT SQLite index (`data/dict/ecdict.db`, ~730k entries, built via `npm run setup:dict` using Node 24's built-in `node:sqlite`, zero extra npm dependencies).
+  - `GET /api/dict?q=<word>` with punctuation/smart-quote normalization, `exchange` lemma resolution, rule-based suffix stripping, Cyrillic schwa normalization, and concise POS gloss trimming (max 4 lines × 4 senses).
+  - Whisper-quiet `WordPopover` slip triggered by `Alt/Option+Click` or 1-3 word drag selection in both `分句流` and `自然段` modes (keeping `0ms` symmetric sentence lift/collapse with zero timers), with LRU cache, zero-flash loading delay, viewport edge clamping, and layered `Esc` dismissal.
 - **Local File Persistence & Article Library**
   - Lightweight single-port Node REST API (`/api/articles`) integrated into Vite dev & standalone production server (with `SlowReading.vbs` / `scripts/launch.mjs` zero-console desktop launcher and `/api/session` SSE auto-exit).
   - Atomic JSON writes under `data/articles/<id>.json` (gitignored, strictly local) with per-article write lock, Windows `renameWithRetry`, corrupt-JSON resilience (list skipping + typed `500` on single read), per-article serialized frontend save queue, debounced auto-save, and `keepalive` unload flush.
@@ -30,7 +34,7 @@
 
 ## Candidate Future Milestones (Backlog)
 Pick any item below in a new conversation when ready to iterate:
-- [ ] **Lightweight In-Page Word Lookup**: Double-click or highlight an English word for a whisper-quiet dictionary popover without breaking translation flow.
+- [x] **Lightweight In-Page Word Lookup**: Double-click or highlight an English word for a whisper-quiet dictionary popover without breaking translation flow.
 - [ ] **Optional AI Translation Coach (Zero-Spoiler)**: Hidden by default; click after translating a sentence or paragraph to get error checks (omissions, idioms, nuance) and a reference rendering using user's own API key.
 - [ ] **Sentence Merge / Split Micro-Control**: Quiet keyboard/menu option to merge two adjacent short sentences or split an edge-case sentence.
 - [ ] **Reverse Translation / Review Mode (回译)**: Hide English originals for completed articles and practice translating back from your Chinese notes into English.

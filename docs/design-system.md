@@ -1,6 +1,6 @@
 # Slow Reading — Design System & Interaction Spec
 
-This document captures the finalized **Warm Paper × Paper Lift** aesthetic agreed upon during prototyping. Read this before modifying `src/styles/tokens.css`, `src/styles/global.css`, or reader components.
+This document captures the finalized **Warm Paper × Paper Lift** aesthetic agreed upon during prototyping. Read this before modifying `src/styles/*.css` or reader components.
 
 ## 0. Core Design Language: Strict Less is More (M3 × Apple)
 
@@ -12,7 +12,7 @@ Every future UI decision must pass this filter before a single pixel is added:
 
 ## 1. Color Tokens (Warm Paper Light & Warm Twilight Dark)
 
-Colors use `light-dark()` paired with `@media (prefers-color-scheme: dark)` fallbacks and `<meta name="color-scheme">` reflection on `:root`. Non-color theme tokens (`--canvas-glow`, `--grain-opacity`, `--pill-shadow`, `--elevation-lift`) switch via `@media (prefers-color-scheme: dark)` and `:root:has(> head > meta[name="color-scheme"])`. Never transition `body` background-color across theme switches (prevents mismatched dark-text-on-dark-bg flashes).
+Colors use `light-dark()` paired with `@media (prefers-color-scheme: dark)` fallbacks and `<meta name="color-scheme">` reflection on `:root`. Non-color theme tokens (`--canvas-glow`, `--grain-opacity`, `--pill-shadow`, `--input-inset-shadow`, `--elevation-hover`, `--elevation-lift`, `--elevation-dialog`) switch via `@media (prefers-color-scheme: dark)` and `:root:has(> head > meta[name="color-scheme"])`. Never transition `body` background-color across theme switches (prevents mismatched dark-text-on-dark-bg flashes).
 
 Dark Mode uses a glare-free **Warm Twilight** charcoal & stone-parchment palette (primary contrast reduced from `15.20:1` to `9.71:1` on canvas and `8.75:1` on lifted cards to eliminate halation while maintaining AAA readability).
 
@@ -39,7 +39,7 @@ Dark Mode uses a glare-free **Warm Twilight** charcoal & stone-parchment palette
 | Paper Grain (`--grain-opacity`) | `0.022` | `0.028` | Subtle fixed rag-paper grain (suppressed in forced-colors/print) |
 | Scrollbar Thumb (`--scrollbar-thumb`) | `rgba(29,27,23,0.16)` | `rgba(201,194,181,0.16)` | Thin warm scrollbars (`0.28` alpha on hover) |
 
-Additional surface tokens: `--canvas-glow` (soft sunlit top-center radial wash in light; faint warm desk-lamp glow in dark), `--pill-shadow` (tactile soft shadow for the sliding segmented thumb), `--ring-track` (`rgba(29,27,23,0.16)` / `rgba(201,194,181,0.22)` for `ProgressRing` tracks), `--dashed-rule` (`rgba(29,27,23,0.15)` / `rgba(232,224,210,0.17)` for `.file-dropzone` borders), and `--drop-veil` (frosted drag-and-drop overlay). `@media (forced-colors: active)` overrides `:root` and `:root:has(> head > meta[name="color-scheme"][content="dark"|"light"])` to reset `--canvas-glow`, `--grain-opacity`, `--pill-shadow`, and `--elevation-lift` cleanly. `public/favicon.svg` mirrors the Light & Dark palette via `@media (prefers-color-scheme: dark)`.
+Additional surface & elevation tokens: `--canvas-glow` (soft sunlit top-center radial wash in light; faint warm desk-lamp glow in dark), `--surface-recessed` (debossed paper surface for import inputs and `.kbd-key` keycaps), `--rail-track` (ultra-faint hairline track behind `.progress-rail`), `--pill-shadow` (tactile soft shadow for the sliding segmented thumb), `--input-inset-shadow` (inner top contact shadow for debossed inputs and troughs), `--elevation-hover` (whisper-soft pre-lift shadow on hovered inactive blocks), `--elevation-dialog` (deeper framed elevation for `<dialog>` and `[popover]`), `--ring-track` (`rgba(29,27,23,0.16)` / `rgba(201,194,181,0.22)` for `ProgressRing` tracks), `--dashed-rule` (`rgba(29,27,23,0.15)` / `rgba(232,224,210,0.17)` for `.file-dropzone` borders), and `--drop-veil` (frosted drag-and-drop overlay). `@media (forced-colors: active)` overrides `:root` and `:root:has(> head > meta[name="color-scheme"][content="dark"|"light"])` to reset `--canvas-glow`, `--grain-opacity`, `--pill-shadow`, `--input-inset-shadow`, `--elevation-hover`, `--elevation-lift`, and `--elevation-dialog` cleanly. `public/favicon.svg` mirrors the Light & Dark palette via `@media (prefers-color-scheme: dark)` with subtle rim and card contact shadow.
 
 ### Paired Reading Themes (`data-theme` on `:root`)
 
@@ -53,7 +53,7 @@ In addition to the default **Warm Paper / Warm Twilight** pair (`paper`), `src/s
 | `notes` | 备忘录 | Apple Notes Ivory (`#F7F6F2` / `#FFFFFF` / `#9A670A`) | Apple Notes Dark (`#1E1E1E` / `#2A2A2C` / `#DFAD3C`) |
 | `starlight` | 星夜 | Apple Starlight (`#EFECE6` / `#FAF8F4` / `#4A5D6F`) | Apple Midnight (`#1B1F27` / `#252A35` / `#7FA7D6`) |
 
-Each `:root[data-theme="..."]` block overrides only `--*-light` and `--*-dark` base tokens so `light-dark()`, `@media (prefers-color-scheme: dark)`, `<meta name="color-scheme">`, and `@media (forced-colors: active)` remain unified with zero duplication. Switching themes or toggling Light/Dark shares the same circular View Transition radial wipe (`data-vt="theme"`).
+Each `:root[data-theme="..."]` block overrides only `--*-light` and `--*-dark` base tokens so `light-dark()`, `@media (prefers-color-scheme: dark)`, `<meta name="color-scheme">`, and `@media (forced-colors: active)` remain unified with zero duplication. Switching themes or toggling Light/Dark shares the same circular View Transition radial wipe (`data-vt="theme"`). The swatch popover displays a miniature Paper Lift preview card (`--sw-bg` canvas, lifted `--sw-card` sheet, `Newsreader` `Aa`, and `--sw-accent` rule) paired with the active or hovered theme name.
 
 ## 2. Typography Scale
 
@@ -75,9 +75,11 @@ At most 2 font families (`Newsreader` + `Inter` with system CJK fallbacks) and 3
   - `--ease-close: cubic-bezier(0.32, 0.04, 0.24, 1)` (`--dur-close: 220ms`) — settling / collapsing.
   - `--ease-spring`: damped harmonic oscillator via CSS `linear()` (stiffness `340`, damping `28`, mass `1`, ~`2.5%` overshoot; `cubic-bezier(0.22, 1.08, 0.36, 1)` fallback inside `@supports`) paired with `--dur-thumb: 360ms` for the sliding segmented thumb.
   - `--ease-spring-soft`: critically damped `linear()` (`0%` overshoot; `cubic-bezier(0.22, 1, 0.36, 1)` fallback) for cards and dialogs.
-  - `--dur-micro: 160ms` for micro-interactions; press detent on click: `scale(0.996)` for `90ms`.
+  - `--ease-snap: cubic-bezier(0.2, 0.8, 0.2, 1)` (`--dur-detent: 90ms`) — crisp press detent (`scale(0.996)` on sentence blocks, `scale(0.97)` / `0.93` on controls).
+  - `--dur-micro: 160ms` for micro-interactions.
 - **Zero Horizontal Shift & Vertical Jump**: `.sentence-block` locks `padding-inline: 22px; margin-inline: -22px;` across rest, hover, and active states so English line breaks never jitter.
-- **Fading Ink Hairline (`.writing-rule`)**: `1px` left-to-right fading gradient starting from `--rule-accent` with constant vertical spacing (`margin: 7px 0`), animating solely via `transform: scaleX(...)` and `opacity` while lifted for a true `0px` vertical jump.
+- **Fading Ink Hairline (`.writing-rule` & `.article-header::after`)**: `1px` left-to-right fading gradient starting from `--rule-accent` (left-aligned `56px` motif under the article title, full width with constant `margin: 7px 0` inside lifted sentence cards) animating solely via `transform: scaleX(...)` and `opacity` for a true `0px` vertical jump.
+- **Scroll-Reactive Dock & Micro ProgressRing (`TopBar`)**: At scroll top the header melts seamlessly into the canvas; once scrolled (`> 12px`, `.topbar.is-scrolled`) a live translucent frosted dock and hairline emerge without relying on cached scroll-timeline keyframes. Beside the brand title, a `14px` SVG micro `ProgressRing` tracks article progress and switches to a quiet sage checkmark at 100%.
 - **Sliding Pill (`SegmentedControl`)**: Native radio group with a shared `.segmented-thumb` measured via `getBoundingClientRect()` (`ResizeObserver` + `document.fonts.ready`) that glides with `--ease-spring` after first paint without sliding in on load or dialog open.
 - **View Transitions & Reduced Motion**: Theme toggles run a circular clip-path wipe (`data-vt="theme"`); layout/visibility switches run a quick prose cross-fade (`data-vt="mode"`) separating `.topbar` / `.progress-rail`. All spatial springs, wipes, loading pulse, `ProgressRing` arc transitions, and smooth scrolling respect `prefers-reduced-motion: reduce` without blanket `transition: none !important`.
 - **Global Depth-of-Field Dimming**: When any sentence is active (`body.is-focusing`), surrounding sentences dim to `0.34` (lifting to `0.78` on hover), title dims to `0.42`, topbar dims to `0.72` (`1` on hover), and footer dims to `0.34`.
@@ -95,9 +97,10 @@ At most 2 font families (`Newsreader` + `Inter` with system CJK fallbacks) and 3
 
 - **Click sentence**: Lift & focus; clicking the already-active English sentence collapses it cleanly.
 - **Click visible Chinese text (inactive)**: Lifts that sentence and places cursor without forcing jump to end.
-- **Click outside / `Esc`**: Collapses active sentence and restores full page brightness.
+- **Click outside / `Esc`**: Closes an open word lookup popover first; pressing `Esc` again (or clicking outside when no popover is open) collapses the active sentence and restores full page brightness.
+- **`Alt/Option + Click` / short selection (1-3 words)**: Opens a whisper-quiet floating paper slip (`WordPopover`, `--card-lift` + `--elevation-dialog`) above or below the clicked/selected word with headword (`Newsreader`), phonetic, optional `→ lemma` cue for inflected forms, fading hairline rule, and up to 4 concise Chinese gloss lines—zero buttons or extra chrome. Dismisses automatically on typing, scroll (`> 24px`), resize, sentence/mode/article change, clicking any sentence or blank area, or `Esc`—always closing the popover first without expanding or collapsing any sentence. Because lookup uses orthogonal `Alt/Option + Click` (`caretPositionFromPoint` / `caretRangeFromPoint`, preserving `<textarea>` focus via `mousedown` `preventDefault()`) or drag selection, single-clicking any sentence when no popover is open lifts and collapses symmetrically at `0ms` with zero timers.
 - **`Enter`** (IME-safe, without `Shift`): Advances to next sentence. `Shift+Enter` inserts newline.
 - **`Tab` / `Shift+Tab`**: Advances / retreats one sentence (global `Tab`/`Enter` when idle jumps to first untranslated sentence).
 - **`Ctrl/Cmd + K`**: Toggles the Library `<dialog>` (IME-safe and `e.repeat`-guarded; flushes pending saves before opening).
 - **Library Sheet (`<dialog>`)**: Native `showModal()` with `closedby="any"` + pointer-origin backdrop fallback, frosted backdrop, `overscroll-behavior: contain`, per-article `ProgressRing` (0% / partial / completed checkmark), smooth top-layer entry/exit, and quiet delete confirmation with keyboard focus handoff.
-- **Quiet State Feedback**: Footer shows subtle save status (`本地自动保存` / `正在保存…` / `已保存 HH:MM`, with a retry button on save failure and dismissible notice for file-drop errors) and switches the hint line to `全文已译完 · N 句` at 100% completion. Top-level `ErrorBoundary` renders a calm `纸面暂歇` recovery screen without touching local archives.
+- **Quiet State Feedback**: Loading renders a serene editorial paper skeleton (`.sheet-skeleton`) with reduced-motion-safe shimmer; empty/error colophons share a muted folio line-art emblem (`.sheet-state-emblem`). Footer uses recessed `<kbd class="kbd-key">` keycaps and a subtle `5px` status dot (`.sync-status::before`: breathing on `.is-saving`, steady sage on `.is-saved`, terracotta on `.is-error`) beside `本地自动保存` / `正在保存…` / `已保存 HH:MM`, switching to a checkmark + `全文已译完 · N 句` at 100% completion. Top-level `ErrorBoundary` renders a calm `纸面暂歇` recovery screen without touching local archives.
