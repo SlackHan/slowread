@@ -201,6 +201,115 @@ describe('API Handler', () => {
     expect(await corruptRes.json()).toEqual({ error: 'Article data file is corrupt' });
   });
 
+  it('merges and splits sentences over REST and rejects invalid edit requests', async () => {
+    const createRes = await fetch(`${baseUrl}/api/articles`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Sentence Edit API',
+        content: 'Alpha sentence. Beta sentence.\n\nGamma sentence.',
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      article: { id: string };
+    };
+    const articleId = created.article.id;
+
+    const patchRes = await fetch(`${baseUrl}/api/articles/${articleId}/translations`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        translations: { 'p0-s0': '阿尔法。', 'p0-s1': '贝塔。' },
+      }),
+    });
+    expect(patchRes.status).toBe(200);
+
+    const mergeRes = await fetch(`${baseUrl}/api/articles/${articleId}/sentences`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'merge', sentenceId: 'p0-s0' }),
+    });
+    expect(mergeRes.status).toBe(200);
+    const mergeJson = (await mergeRes.json()) as {
+      activeId: string;
+      article: {
+        paragraphs: Array<Array<{ id: string; text: string }>>;
+        translations: Record<string, string>;
+      };
+    };
+    expect(mergeJson.activeId).toBe('p0-s0');
+    expect(mergeJson.article.paragraphs[0]).toEqual([
+      { id: 'p0-s0', text: 'Alpha sentence. Beta sentence.' },
+    ]);
+    expect(mergeJson.article.translations).toEqual({ 'p0-s0': '阿尔法。贝塔。' });
+
+    const splitRes = await fetch(`${baseUrl}/api/articles/${articleId}/sentences`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'split', sentenceId: 'p0-s0', offset: 15 }),
+    });
+    expect(splitRes.status).toBe(200);
+    const splitJson = (await splitRes.json()) as {
+      article: { paragraphs: Array<Array<{ text: string }>> };
+    };
+    expect(splitJson.article.paragraphs[0].map((sentence) => sentence.text)).toEqual([
+      'Alpha sentence.',
+      'Beta sentence.',
+    ]);
+
+    const reloadRes = await fetch(`${baseUrl}/api/articles/${articleId}`);
+    const reloadJson = (await reloadRes.json()) as {
+      article: { paragraphs: Array<Array<{ text: string }>>; translations: Record<string, string> };
+    };
+    expect(reloadJson.article.paragraphs[0]).toHaveLength(2);
+    expect(reloadJson.article.translations['p0-s0']).toBe('阿尔法。贝塔。');
+
+    const crossRes = await fetch(`${baseUrl}/api/articles/${articleId}/sentences`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'merge',
+        sentenceId: 'p0-s1',
+        withSentenceId: 'p1-s0',
+      }),
+    });
+    expect(crossRes.status).toBe(400);
+
+    const badOffsetRes = await fetch(`${baseUrl}/api/articles/${articleId}/sentences`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'split', sentenceId: 'p0-s0', offset: 0 }),
+    });
+    expect(badOffsetRes.status).toBe(400);
+
+    const missingSentenceRes = await fetch(`${baseUrl}/api/articles/${articleId}/sentences`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'merge', sentenceId: 'p9-s0' }),
+    });
+    expect(missingSentenceRes.status).toBe(404);
+
+    const missingArticleRes = await fetch(`${baseUrl}/api/articles/does-not-exist/sentences`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'merge', sentenceId: 'p0-s0' }),
+    });
+    expect(missingArticleRes.status).toBe(404);
+
+    const badBodyRes = await fetch(`${baseUrl}/api/articles/${articleId}/sentences`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'explode', sentenceId: 'p0-s0' }),
+    });
+    expect(badBodyRes.status).toBe(400);
+
+    const methodRes = await fetch(`${baseUrl}/api/articles/${articleId}/sentences`, {
+      method: 'PATCH',
+    });
+    expect(methodRes.status).toBe(405);
+  });
+
   it('serves GET /api/dict validation and missing-dictionary errors cleanly', async () => {
     // Missing query parameter -> 400
     const emptyRes = await fetch(`${baseUrl}/api/dict`);

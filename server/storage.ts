@@ -10,12 +10,19 @@ import {
 import { existsSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { segmentArticleText } from '../src/lib/segmenter.ts';
+import {
+  mergeAdjacentSentences,
+  SentenceEditError,
+  splitSentenceAtOffset,
+} from '../src/lib/sentenceEdit.ts';
 import type {
   Article,
   ArticleSentence,
   ArticleSummary,
   CreateArticleRequest,
   PatchTranslationsResponse,
+  SentenceEditRequest,
+  SentenceEditResponse,
 } from '../src/types/article.ts';
 
 export const ARTICLE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -381,6 +388,69 @@ export class ArticleStorage {
 
       const { translatedCount } = countArticleStats(updatedArticle);
       return { updatedAt, translatedCount };
+    });
+  }
+
+  async editSentences(
+    id: string,
+    request: SentenceEditRequest,
+  ): Promise<SentenceEditResponse | null> {
+    await this.init();
+    const validId = validateArticleId(id);
+
+    if (typeof request !== 'object' || request === null || Array.isArray(request)) {
+      throw new StorageError('Request body must be a JSON object', 400);
+    }
+    if (request.action !== 'merge' && request.action !== 'split') {
+      throw new StorageError('action must be "merge" or "split"', 400);
+    }
+    if (typeof request.sentenceId !== 'string' || !request.sentenceId.trim()) {
+      throw new StorageError('sentenceId must be a non-empty string', 400);
+    }
+    if (
+      request.action === 'merge' &&
+      request.withSentenceId !== undefined &&
+      typeof request.withSentenceId !== 'string'
+    ) {
+      throw new StorageError('withSentenceId must be a string', 400);
+    }
+    if (request.action === 'split' && typeof request.offset !== 'number') {
+      throw new StorageError('offset must be a number', 400);
+    }
+
+    return this.withArticleLock(validId, async () => {
+      const filePath = this.resolveArticlePath(validId);
+      const existing = await this.readArticleByPath(filePath);
+      if (!existing) {
+        return null;
+      }
+
+      try {
+        const edited =
+          request.action === 'merge'
+            ? mergeAdjacentSentences(
+                existing,
+                request.sentenceId,
+                request.withSentenceId,
+              )
+            : splitSentenceAtOffset(existing, request.sentenceId, request.offset);
+
+        const updatedAt = new Date().toISOString();
+        const updatedArticle: Article = {
+          ...existing,
+          paragraphs: edited.paragraphs,
+          translations: edited.translations,
+          updatedAt,
+        };
+
+        await this.writeArticleAtomic(updatedArticle);
+        return { article: updatedArticle, activeId: edited.activeId };
+      } catch (err) {
+        if (err instanceof SentenceEditError) {
+          throw new StorageError(err.message, err.statusCode);
+        }
+        throw err;
+      }
     });
   }
 

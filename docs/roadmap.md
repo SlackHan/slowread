@@ -12,7 +12,7 @@
 - **Sentence Segmentation Engine**
   - `Intl.Segmenter('en', { granularity: 'sentence' })` + fallback regex splitter with protection for titles, abbreviations, multi-period acronyms, decimals, versions, URLs/emails, and quoted speech.
   - Strips UTF-8 BOM, YAML frontmatter, CommonMark thematic breaks, and Markdown heading prefixes (`#`–`######`) on import.
-  - Verified by 44 unit & integration tests across 4 test files (`segmenter`, `themes`, `storage`, `apiHandler`).
+  - Verified by unit & integration tests across `segmenter`, `sentenceEdit`, `themes`, `storage`, `apiHandler`, and `dictionary`.
 - **Offline In-Page Word Lookup**
   - Local read-only ECDICT SQLite index (`data/dict/ecdict.db`, ~730k entries, built via `npm run setup:dict` using Node 24's built-in `node:sqlite`, zero extra npm dependencies).
   - `GET /api/dict?q=<word>` with punctuation/smart-quote normalization, `exchange` lemma resolution, rule-based suffix stripping, Cyrillic schwa normalization, and concise POS gloss trimming (max 4 lines × 4 senses).
@@ -22,12 +22,13 @@
   - Atomic JSON writes under `data/articles/<id>.json` (gitignored, strictly local) with per-article write lock, Windows `renameWithRetry`, corrupt-JSON resilience (list skipping + typed `500` on single read), per-article serialized frontend save queue, debounced auto-save, and `keepalive` unload flush.
   - Built-in starter document (`server/seed/sample.txt`) auto-seeded when local library is empty.
   - Native `<dialog>` library & import sheet with `ProgressRing` indicators, supporting `.txt` / `.md` / `.markdown` upload (5 MB guard), window-wide drag-and-drop, and direct text paste.
+- **Sentence Merge / Split Micro-Control**
+  - Same-paragraph adjacent merge and interior split, with translation remapping, atomic persistence via `POST /api/articles/:id/sentences`, and quiet active-sentence controls (`合并` / `拆分`, `Alt/Option+M`, `Alt/Option+S`).
 
 ---
 
 ## Explicitly Deferred (Not in MVP)
 - Pure-Chinese reading view and Markdown/TXT export
-- Manual sentence merge / split editing
 - Cloud sync / multi-user accounts
 
 ---
@@ -36,6 +37,6 @@
 Pick any item below in a new conversation when ready to iterate:
 - [x] **Lightweight In-Page Word Lookup**: Double-click or highlight an English word for a whisper-quiet dictionary popover without breaking translation flow.
 - [ ] **Optional AI Translation Coach (Zero-Spoiler)**: Hidden by default; click after translating a sentence or paragraph to get error checks (omissions, idioms, nuance) and a reference rendering using user's own API key.
-- [ ] **Sentence Merge / Split Micro-Control**: Quiet keyboard/menu option to merge two adjacent short sentences or split an edge-case sentence.
+- [x] **Sentence Merge / Split Micro-Control**: Quiet keyboard/menu option to merge two adjacent short sentences or split an edge-case sentence.
 - [ ] **Reverse Translation / Review Mode (回译)**: Hide English originals for completed articles and practice translating back from your Chinese notes into English.
 - [ ] **Desktop Packaging (Tauri)**: Wrap the existing web app + local file storage into a native lightweight Windows `.exe`.

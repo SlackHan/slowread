@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { SentenceEditRequest } from '../src/types/article.ts';
 import { DictionaryError, LocalDictionary, normalizeQuery } from './dictionary.ts';
 import { ArticleStorage, StorageError } from './storage.ts';
 
@@ -109,6 +110,27 @@ export function createApiHandler(
           return true;
         }
         sendJson(res, 405, { error: 'Method not allowed' });
+        return true;
+      }
+
+      // POST /api/articles/:id/sentences
+      const sentenceMatch = pathname.match(/^\/api\/articles\/([^/]+)\/sentences$/);
+      if (sentenceMatch) {
+        if (method !== 'POST') {
+          sendJson(res, 405, { error: 'Method not allowed' });
+          return true;
+        }
+        const id = decodeURIComponent(sentenceMatch[1]);
+        const body = asJsonObject(await readJsonBody(req));
+        const result = await storage.editSentences(
+          id,
+          body as unknown as SentenceEditRequest,
+        );
+        if (!result) {
+          sendJson(res, 404, { error: 'Article not found' });
+          return true;
+        }
+        sendJson(res, 200, result);
         return true;
       }
 

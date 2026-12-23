@@ -3,6 +3,8 @@ import type {
   ArticleSummary,
   CreateArticleRequest,
   PatchTranslationsResponse,
+  SentenceEditRequest,
+  SentenceEditResponse,
 } from '../types/article.ts';
 
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -127,6 +129,19 @@ export async function patchTranslations(
       method: 'PATCH',
       body: JSON.stringify({ translations }),
       keepalive: options?.keepalive,
+    },
+  );
+}
+
+export async function editSentences(
+  id: string,
+  payload: SentenceEditRequest,
+): Promise<SentenceEditResponse> {
+  return requestJson<SentenceEditResponse>(
+    `/api/articles/${encodeURIComponent(id)}/sentences`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
     },
   );
 }

@@ -144,6 +144,32 @@ describe('segmentParagraph', () => {
       ]);
     },
   );
+
+  it.each([false, true])(
+    'returns no sentences for empty or whitespace-only paragraphs (forceFallback=%s)',
+    (forceFallback) => {
+      expect(segmentParagraph('', { forceFallback })).toEqual([]);
+      expect(segmentParagraph('   \n\t  ', { forceFallback })).toEqual([]);
+    },
+  );
+
+  it.each([false, true])(
+    'keeps an ultra-long unpunctuated paragraph as a single sentence (forceFallback=%s)',
+    (forceFallback) => {
+      const text = `${'unbroken '.repeat(120)}clause`;
+      expect(segmentParagraph(text, { forceFallback })).toEqual([text.trim()]);
+    },
+  );
+
+  it.each([false, true])(
+    'keeps leading and trailing punctuation attached to the surrounding sentence (forceFallback=%s)',
+    (forceFallback) => {
+      expect(segmentParagraph('And then it ended...', { forceFallback })).toEqual([
+        'And then it ended...',
+      ]);
+      expect(segmentParagraph('"Wait."', { forceFallback })).toEqual(['"Wait."']);
+    },
+  );
 });
 
 describe('segmentArticleText', () => {

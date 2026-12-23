@@ -183,6 +183,99 @@ describe('ArticleStorage', () => {
     expect(await storage.getArticle(SAMPLE_ARTICLE_ID)).toBeNull();
   });
 
+  it('merges and splits sentences, remaps translations, and persists the new structure', async () => {
+    const created = await storage.createArticle({
+      title: 'Edit Essay',
+      content: 'First sentence. Second sentence. Third sentence.\n\nFourth sentence.',
+    });
+
+    await storage.patchTranslations(created.id, {
+      'p0-s0': '第一句。',
+      'p0-s1': '第二句。',
+      'p1-s0': '第四句。',
+    });
+
+    const merged = await storage.editSentences(created.id, {
+      action: 'merge',
+      sentenceId: 'p0-s0',
+    });
+    expect(merged).not.toBeNull();
+    expect(merged?.article.paragraphs[0]).toEqual([
+      { id: 'p0-s0', text: 'First sentence. Second sentence.' },
+      { id: 'p0-s1', text: 'Third sentence.' },
+    ]);
+    expect(merged?.article.translations).toEqual({
+      'p0-s0': '第一句。第二句。',
+      'p1-s0': '第四句。',
+    });
+    expect(merged?.activeId).toBe('p0-s0');
+
+    const split = await storage.editSentences(created.id, {
+      action: 'split',
+      sentenceId: 'p0-s0',
+      offset: 15,
+    });
+    expect(split?.article.paragraphs[0].map((sentence) => sentence.text)).toEqual([
+      'First sentence.',
+      'Second sentence.',
+      'Third sentence.',
+    ]);
+    expect(split?.article.translations['p0-s0']).toBe('第一句。第二句。');
+    expect(split?.article.translations['p0-s1']).toBeUndefined();
+    expect(split?.article.translations['p1-s0']).toBe('第四句。');
+
+    const reloaded = await storage.getArticle(created.id);
+    expect(reloaded?.paragraphs).toEqual(split?.article.paragraphs);
+    expect(reloaded?.translations).toEqual(split?.article.translations);
+  });
+
+  it('rejects invalid sentence edits and missing articles without rewriting files', async () => {
+    await storage.init();
+
+    await expect(
+      storage.editSentences(SAMPLE_ARTICLE_ID, {
+        action: 'merge',
+        sentenceId: 'p0-s0',
+        withSentenceId: 'p1-s0',
+      }),
+    ).rejects.toMatchObject({ name: 'StorageError', statusCode: 400 });
+
+    await expect(
+      storage.editSentences(SAMPLE_ARTICLE_ID, {
+        action: 'split',
+        sentenceId: 'p0-s0',
+        offset: 0,
+      }),
+    ).rejects.toMatchObject({ name: 'StorageError', statusCode: 400 });
+
+    await expect(
+      storage.editSentences(SAMPLE_ARTICLE_ID, {
+        action: 'split',
+        sentenceId: 'missing-sentence',
+        offset: 4,
+      }),
+    ).rejects.toMatchObject({ name: 'StorageError', statusCode: 404 });
+
+    expect(await storage.editSentences('does-not-exist', {
+      action: 'merge',
+      sentenceId: 'p0-s0',
+    })).toBeNull();
+
+    await expect(
+      storage.editSentences('../secret', {
+        action: 'merge',
+        sentenceId: 'p0-s0',
+      }),
+    ).rejects.toMatchObject({ name: 'StorageError', statusCode: 400 });
+
+    await expect(
+      storage.editSentences(SAMPLE_ARTICLE_ID, {
+        action: 'merge',
+        sentenceId: 12 as unknown as string,
+      }),
+    ).rejects.toMatchObject({ name: 'StorageError', statusCode: 400 });
+  });
+
   it('rejects non-string inputs and prototype keys with StorageError(400)', async () => {
     await storage.init();
 

@@ -107,6 +107,56 @@
   transition: text-decoration-color var(--dur-micro, 160ms) var(--ease-open);
 }
 
+.sentence-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 6px;
+  opacity: 0;
+  transition: opacity var(--dur-micro, 160ms) var(--ease-open);
+}
+
+.sentence-block.is-active:hover .sentence-edit-actions,
+.sentence-block.is-active:focus-within .sentence-edit-actions,
+.paragraph:hover .sentence-edit-actions,
+.paragraph:focus-within .sentence-edit-actions,
+.article-body.is-splitting .sentence-edit-actions {
+  opacity: 1;
+}
+
+.quiet-edit-btn {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--ink-subtle);
+  font-family: var(--font-sans);
+  font-size: var(--text-ui);
+  line-height: 1.4;
+  cursor: pointer;
+  transition: color var(--dur-micro, 160ms) var(--ease-open);
+}
+
+.quiet-edit-btn:hover:not(:disabled),
+.quiet-edit-btn.is-armed {
+  color: var(--accent);
+}
+
+.quiet-edit-btn:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.quiet-edit-btn:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--accent));
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.article-body.is-splitting .sentence-block.is-active .sentence-trigger,
+.article-body.is-splitting .inline-sentence.is-active {
+  cursor: text;
+}
+
 /* Whisper-quiet underline cue when translations are hidden */
 :root[data-visibility="auto-hide"] .sentence-block.is-translated:not(.is-active) .sentence-text {
   text-decoration: underline;
@@ -407,7 +457,8 @@
 
 @media (forced-colors: active) {
   .sentence-trigger:focus-visible,
-  .inline-sentence:focus-visible {
+  .inline-sentence:focus-visible,
+  .quiet-edit-btn:focus-visible {
     outline-color: Highlight;
   }
 
@@ -423,6 +474,13 @@
   .inline-sentence.is-active {
     outline: 1px solid Highlight;
     outline-offset: 1px;
+  }
+}
+
+@media (hover: none) {
+  .sentence-block.is-active .sentence-edit-actions,
+  .paragraph .sentence-edit-actions {
+    opacity: 1;
   }
 }
 
