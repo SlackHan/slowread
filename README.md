@@ -1,77 +1,96 @@
 # Slow Reading
 
-极简桌面端英译中精读工具。遵循 **Less is More** 原则，结合 Material Design 3 的圆润克制与纸质精装书的阅读排版，让你一次只专注眼前的一句话。
+一个自用的桌面端英译中精读小工具。把英文文章切成句子，在本地安静地逐句翻译、查词和做回译复习。界面尽量少放元素，把空间留给正文。
 
-## 快速开始
+目前只面向个人在电脑上的本地阅读与练习，不提供账号、云同步或 AI 批改。
 
-### 方式一：双击直接打开（推荐日常使用）
+## 功能概览
 
-直接双击项目根目录的 `SlowReading.vbs`（也可以右键它 →「发送到」→「桌面快捷方式」放到桌面）：
-- 无命令行黑框，自动在后台启动本地存档服务
-- 自动打开无地址栏的纯净独立 App 窗口（`http://127.0.0.1:4173/`）
-- 关掉窗口约 8 秒后，后台服务自动退出，不留常驻进程
+- **逐句翻译**：点击任意英文句子展开输入框，支持「自然段 / 分句流」两种排版、「常驻 / 自动隐藏」两种译文显示方式，以及多套明暗配色。
+- **离线查词**：按住 `Alt`（macOS 为 `Option`）单击单词，或划选 1 至 3 个词，可查看本地 ECDICT 词库的音标、原形和简明释义。
+- **句子微调**：在同一自然段内可合并相邻句或拆分误切的句子，并支持撤销上次合并或拆分。
+- **回译复习**：文章有译文（或带有参考译文）后，顶栏会出现 `回译` 入口。进入后隐藏英文原文，根据中文提示练习回译，需要时可对照原文。
+- **导入文章**：支持粘贴文本、上传或直接拖入 `.txt` / `.md` / `.markdown` 文件（导入时会自动清理 frontmatter、分隔线和标题井号）。
+- **GitHub 文库（可选）**：可在文章库的 `文库` 标签页配置只读仓库（默认 `SlackHan/slowread-library`）和仅含 Contents 只读权限的 Fine-grained PAT，按需导入文章。预置译文会存为只读参考译文，不计入个人翻译进度。
 
-> 如果以后修改了源码，跑一次 `npm run build` 更新打包产物即可。
+## 开始使用
 
-### 方式二：命令行开发与构建
+环境要求：本地安装 Node.js（离线查词依赖内置的 `node:sqlite`，建议使用 Node 24 及以上版本）。
+
+### 命令行运行
 
 ```powershell
-# 安装依赖
 npm install
 
-# 准备本地离线英汉词库（首次使用执行一次，约 53 MB，保存至 data/dict/）
+# 可选：构建本地离线英汉词库（下载 ECDICT，约 53 MB，存至 data/dict/）
 npm run setup:dict
 
-# 开发模式启动（热更新 + 本地存档服务同端口运行）
+# 开发模式（热更新 + 本地存档服务）
 npm run dev
 ```
 
-开发模式打开 `http://127.0.0.1:5173/`。
+启动后访问 `http://127.0.0.1:5173/`。
 
-```powershell
-# 运行全部单元测试与接口测试
-npm test
+### Windows 双击启动
 
-# 构建生产产物
-npm run build
+完成 `npm install` 后，日常使用可直接双击根目录的 `SlowReading.vbs`（也可右键创建桌面快捷方式），或运行 `npm run app`：
 
-# 启动独立桌面 App 窗口（等同双击 SlowReading.vbs）
-npm run app
-```
+- 在后台启动本地服务并打开浏览器窗口（`http://127.0.0.1:4173/`；通过 `SlowReading.vbs` 启动时不弹出命令行窗口）
+- 源码有改动时会自动重新执行构建
+- 关闭窗口约 8 秒后，后台服务自动退出
 
-## 日常使用
+非 Windows 环境可通过 `npm run build` 后运行 `npm start` 启动本地生产服务。
 
-- **开始翻译**：点击任意英文句子，卡片轻浮托起后直接打字；再次点击同一句或点击空白处收起。
-- **离线查词**：按住 `Alt`（macOS 为 `Option`）单击任意英文单词，或直接拖选 1 至 3 个词，上方/下方即会浮现极简释义纸签（基于本地离线 ECDICT 词库，含音标、原形还原与精简释义；输入译文时无需丢焦点）；按 `Esc` 优先收起查词浮层，再按一次收起当前句。
-- **键盘心流**：`Enter` / `Tab` 切下一句（已做中文输入法防误触）、`Shift+Tab` 上一句、`Shift+Enter` 换行、`Esc` 退出聚光、`Ctrl/Cmd+K` 快速打开/关闭文章库。
-- **句子微调**：当前句激活后，可点安静的 `合并` / `拆分`（或 `Alt/Option+M` 合并、`Alt/Option+S` 进入拆分后再点英文切分位置）。合并仅限同一自然段内的相邻句；拆分会保留原译文在左句。调整前会先落盘未保存译文，刷新后结构与译文仍在。
-- **回译复习**：文章至少译完一句后，顶栏会出现安静的 `回译`。进入后英文原文默认隐藏，只留下你的中文译文；点句子后用英文回译。需要对照时点 `对照原文` 或按 `Alt/Option+R`。未译句子会变淡，并在切句时跳过。
-- **导入文章**：点击左上角 `Slow Reading`（或按 `Ctrl/Cmd+K`）打开文章库与导入浮层，或直接将 `.txt` / `.md` / `.markdown` 文件拖入页面（自动清理 YAML frontmatter、分隔线与标题井号）。
-- **从 GitHub 文章库导入**：在文章库切换到 `文库`，填写仓库（默认 `SlackHan/slowread-library`）和仅含 Contents 只读权限的 Fine-grained PAT。Token 只保存在本机 `data/github-library.json`。拉取清单后可按「考研真题 / 外刊」勾选导入；预置中文存为只读参考译文（不污染你的 `0 / N` 翻译进度），可按 `参考` / `Alt+T` 展开核对、在 `常驻` 模式下当双语精读本，或直接进入 `回译` 模式练习。远程更新后可确认覆盖并保留仍匹配的本地译文与回译进度。
-- **静默反馈**：底部安静显示自动保存状态（`本地自动保存` / `正在保存…` / `已保存 HH:MM`）；全文译完后自动切换为完成提示与进度圆环对勾。
-- **数据存储**：你的所有文章和译文进度均以明文 JSON 实时自动保存在本地 `data/articles/` 目录（已加入 `.gitignore`，不会混入代码版本库）。GitHub 文章库的仓库名与 token 保存在 `data/github-library.json`。首次运行若目录为空，会自动载入内置开始文档 `server/seed/sample.txt`。
+## 常用快捷键
 
-## 项目结构
+| 按键 | 作用 |
+| --- | --- |
+| `Enter` / `Tab` | 切换下一句（已避开中文输入法选词） |
+| `Shift+Tab` | 切换上一句 |
+| `Shift+Enter` | 在当前译文内换行 |
+| `Esc` | 依次收起查词浮层、退出当前句 |
+| `Alt/Option+单击` | 查词（也可直接划选 1 至 3 个词） |
+| `Alt/Option+T` | 展开或收起参考译文（仅含参考译文的句子） |
+| `Alt/Option+R` | 在回译模式下对照或隐藏英文原文 |
+| `Alt/Option+M` / `S` / `Z` | 合并相邻句 / 拆分当前句 / 撤销上次合并或拆分 |
+| `Ctrl/Cmd+K` | 打开或关闭文章库（也可点击左上角 `Slow Reading`） |
+
+## 本地数据
+
+所有数据都保存在项目目录的 `data/` 下（已在 `.gitignore` 中忽略）：
+
+- `data/articles/`：文章与翻译进度的 JSON 文件（首次启动目录为空时会自动载入 `server/seed/sample.txt`）
+- `data/dict/ecdict.db`：离线词库文件（运行 `npm run setup:dict` 后生成）
+- `data/github-library.json`：GitHub 文库仓库地址与 Token（仅由本地服务读取，不会返回给浏览器）
+
+页面底部会安静显示当前保存状态（`本地自动保存` / `正在保存…` / `已保存 HH:MM`）。
+
+## 常用命令
+
+- `npm run dev`：启动开发服务
+- `npm test`：运行单元测试与接口测试
+- `npm run lint`：运行 ESLint 检查
+- `npm run typecheck`：运行 TypeScript 类型检查
+- `npm run build`：检查类型并构建生产产物
+- `npm start`：启动生产静态与 API 服务
+
+## 目录概览
 
 ```text
-├── AGENTS.md                 # AI 协作规范与项目硬约束（新对话自动加载）
-├── docs/
-│   ├── design-system.md      # Warm Paper × Paper Lift 视觉与交互规范
-│   └── roadmap.md            # 已完成能力与后续演进清单
-├── public/favicon.svg        # 随系统明暗配色的应用图标
-├── scripts/launch.mjs        # 桌面无框启动脚本（配合 SlowReading.vbs）
+├── AGENTS.md           # 项目约定
+├── docs/               # 设计规范与迭代记录
+├── scripts/            # 桌面启动与离线词库构建脚本
+├── server/             # 本地 REST API、文件存储、离线查词与 GitHub 文库代理
 ├── src/
-│   ├── api/                  # 本地 REST API 客户端
-│   ├── components/           # TopBar、SegmentedControl、ArticleReader、LibrarySheet、GithubLibraryPanel、ErrorBoundary
-│   ├── lib/                  # 英文分句引擎、句子合并/拆分、回译辅助、GitHub 文库辅助与单元测试
-│   ├── styles/               # tokens.css 与 global.css
-│   └── types/                # 前后端共享类型
-├── server/
-│   ├── seed/sample.txt       # 内置开始文档
-│   ├── storage.ts            # 原子写盘与本地文章存储
-│   ├── githubLibrary.ts      # GitHub 文章库只读代理与本地配置
-│   ├── apiHandler.ts         # REST 接口路由
-│   ├── viteApiPlugin.ts      # Vite 开发/预览中间件
-│   └── prodServer.ts         # 独立生产静态 + API 服务
-└── data/                     # 本地用户译文存档、词库与 GitHub 文库配置（gitignored）
+│   ├── api/            # 前端接口封装
+│   ├── components/     # 顶栏、阅读器、查词浮层、文章库等组件
+│   ├── lib/            # 分句、合并拆分、回译、文库与主题工具函数及测试
+│   ├── styles/         # 模块化样式与主题变量
+│   └── types/          # 共享类型定义
+├── SlowReading.vbs     # Windows 启动入口
+└── data/               # 本地数据与配置（gitignored）
 ```
+
+## 说明
+
+这是一个按个人阅读习惯慢慢打磨的小项目，目前主要面向桌面浏览器，移动端适配和部分边界情况可能还不完善。如有问题或建议，欢迎反馈。
